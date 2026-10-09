@@ -6,7 +6,8 @@
  * DEV ONLY: wipes every table first. Fixed UUIDs for tenants/branches/demo members so the
  * README and the web skeleton can reference them.
  *
- * Prices/quotas that the business has not decided yet are NULL / marked "TODO" — not invented.
+ * Prices the business has not decided yet are provisional placeholders: the display name carries
+ * "（暫定）" and the line has a `// 暫定` comment. The UI shows the marker wherever such a price appears.
  */
 import 'dotenv/config';
 import { PrismaClient, Prisma } from '@prisma/client';
@@ -143,17 +144,17 @@ async function seedBodyAesthetics() {
   });
   await prisma.planEntitlement.create({ data: { tenantId, passPlanId: p1088.id, categoryId: dyn.id, perMonth: 4 } });
   const free = await prisma.passPlan.create({
-    data: { tenantId, code: 'FREE_COMBO', name: '自由配（TODO 月費待定）', monthlyPrice: null, contractMonths: null },
+    data: { tenantId, code: 'FREE_COMBO', name: '自由配（暫定）', monthlyPrice: 1288, contractMonths: null }, // 暫定
   });
   await prisma.planEntitlement.create({ data: { tenantId, passPlanId: free.id, categoryId: dyn.id, perMonth: null } }); // base: 動態團課無限
   await prisma.planAddon.create({
-    data: { tenantId, passPlanId: free.id, categoryId: hyrox.id, name: '加購 HYROX（TODO 價格/堂數待定）', monthlyPrice: null, perMonth: 4 },
+    data: { tenantId, passPlanId: free.id, categoryId: hyrox.id, name: '加購 HYROX（暫定）', monthlyPrice: 300, perMonth: 4 }, // 暫定：價格與堂數
   });
 
   // Point tickets
   const tt = await prisma.ticketType.create({ data: { tenantId, name: '團課點數', categoryId: null } });
   const tp = await prisma.ticketPlan.create({
-    data: { tenantId, ticketTypeId: tt.id, name: '團課 10 堂（TODO 價格待定）', credits: 10, price: null, validDays: 90 },
+    data: { tenantId, ticketTypeId: tt.id, name: '團課 10 堂（暫定）', credits: 10, price: 3000, validDays: 90 }, // 暫定
   });
 
   // Demo member: 888 membership paid through this month + a 10-credit wallet.
@@ -220,11 +221,11 @@ async function seedYoga() {
   const pilCourse = await prisma.course.create({
     data: { tenantId, categoryId: pil.id, name: '1對1 皮拉提斯', type: 'PRIVATE', defaultMinutes: 60, defaultCapacity: 1 },
   });
-  // course × room tier pricing (amounts TODO — not decided yet)
+  // course × room tier pricing — provisional amounts, final prices not decided yet
   await prisma.coursePrice.createMany({
     data: [
-      { tenantId, courseId: pilCourse.id, roomTier: 'OPEN', price: null },
-      { tenantId, courseId: pilCourse.id, roomTier: 'VIP', price: null },
+      { tenantId, courseId: pilCourse.id, roomTier: 'OPEN', price: 1800 }, // 暫定
+      { tenantId, courseId: pilCourse.id, roomTier: 'VIP', price: 2200 }, // 暫定
     ],
   });
 
@@ -249,17 +250,17 @@ async function seedYoga() {
   });
   await prisma.planEntitlement.create({ data: { tenantId, passPlanId: p1088.id, categoryId: mat.id, perMonth: 4 } });
   const free = await prisma.passPlan.create({
-    data: { tenantId, code: 'FREE_COMBO', name: '自由配（TODO 月費待定）', monthlyPrice: null, contractMonths: null },
+    data: { tenantId, code: 'FREE_COMBO', name: '自由配（暫定）', monthlyPrice: 1288, contractMonths: null }, // 暫定
   });
   // ASSUMPTION: base unlimited category for the yoga studio is 墊上瑜伽.
   await prisma.planEntitlement.create({ data: { tenantId, passPlanId: free.id, categoryId: mat.id, perMonth: null } });
   await prisma.planAddon.create({
-    data: { tenantId, passPlanId: free.id, categoryId: ref.id, name: '加購器械團課（TODO 價格/堂數待定）', monthlyPrice: null, perMonth: 4 },
+    data: { tenantId, passPlanId: free.id, categoryId: ref.id, name: '加購器械團課（暫定）', monthlyPrice: 400, perMonth: 4 }, // 暫定：價格與堂數
   });
 
   const privTicket = await prisma.ticketType.create({ data: { tenantId, name: '1對1 皮拉提斯堂數', categoryId: pil.id } });
   await prisma.ticketPlan.create({
-    data: { tenantId, ticketTypeId: privTicket.id, name: '1對1 皮拉提斯 10 堂（TODO 價格待定）', credits: 10, price: null, validDays: 180 },
+    data: { tenantId, ticketTypeId: privTicket.id, name: '1對1 皮拉提斯 10 堂（暫定）', credits: 10, price: 16000, validDays: 180 }, // 暫定
   });
   const groupTicket = await prisma.ticketType.create({ data: { tenantId, name: '團課堂數', categoryId: null } });
 
