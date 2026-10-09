@@ -1,0 +1,169 @@
+# 雅典健身 SaaS（第一個切片）
+
+多品牌（tenant）健身房營運 SaaS 的第一個可執行切片：資料模型、租戶隔離、**預約／取消／停課**核心流程，
+以及在真實 PostgreSQL 上跑的整合測試（含 200 人搶 20 位的併發測試）。
+
+> 本切片**不含**：金流（只留 `PaymentProvider` 介面，預設將接土地銀行）、通知、後台 UI。
+
+## 內容一覽
+
+```
+athens-gym-saas/
+├── apps/
+│   ├── api/                 NestJS + Prisma + PostgreSQL
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma        資料模型（全部資料表都有 tenant_id）
+│   │   │   ├── migrations/          已提交的 migration（含 CHECK / partial unique index）
+│   │   │   └── seed.ts              兩個品牌的示範資料
+│   │   ├── src/
+│   │   │   ├── common/              租戶 middleware、會員/員工驗證 stub、錯誤碼、時區工具
+│   │   │   ├── prisma/              PrismaService + 租戶防護 extension
+│   │   │   ├── booking/             預約、取消、停課、核銷（交易與併發控制都在這）
+│   │   │   ├── sessions/            可預約課表、排課
+│   │   │   ├── coaches/             指定時段可選教練
+│   │   │   ├── settings/            tenant 設定 + 分館覆寫
+│   │   │   ├── payment/             PaymentProvider 介面 stub
+│   │   │   └── api.controller.ts    REST 端點
+│   │   └── test/                    整合測試（Jest，連真實 Postgres）
+│   └── web/                 Next.js（App Router）最小骨架：分館課表 + 預約按鈕
+└── README.md
+```
+
+### 資料模型重點
+
+| 範圍 | 資料表 |
+|---|---|
+| 組織 | `tenant_group`（集團，選填，目前未使用）、`tenant`、`branch`、`tenant_settings`、`branch_settings`、`role`、`staff`、`staff_branch` |
+| 教練／場地 | `coach`（`type`：`STAFF` 場管／`FREELANCE` 自由）、`coach_branch`、`coach_course_category`（可教類別）、`coach_shift`（值班）、`room`（`tier`：`OPEN`／`VIP`，`capacity`） |
+| 課程 | `course_category`、`course`（`GROUP`／`PRIVATE`）、`course_price`（課程 × 教室等級）、`session`（`capacity`、`booked_count`、`min_size`、`status`、`series_id`、`publish_at`、`booking_open_at`） |
+| 會員／儲值 | `member`（手機在同一 tenant 內唯一）、`ticket_type`（點數種類，可限定類別）、`ticket_plan`（規格書中的 *plan*：販售的點數方案）、`member_wallet`（餘額、到期日）、`wallet_transaction`（點數異動帳） |
+| 月費方案 | `pass_plan`（月費、綁約月數、預設 `billing_mode`）、`plan_entitlement`（方案 × 類別 × 每月堂數，`per_month` 為 NULL = 無限）、`plan_addon`／`membership_addon`（自由配加購）、`membership`（合約起訖、狀態、實際 `billing_mode`、`paid_through`）、`membership_usage`（每月額度計數） |
+| 預約／營收 | `booking`（付款來源 wallet 或 membership、`idempotency_key` 在 tenant 內唯一、`cancelled_at`）、`redemption`（核銷，營收在此認列） |
+
+`billing_mode`：`RECURRING`（綁卡自動扣款）／`MANUAL`（每月自行繳費）。本切片不做扣款，只用 `paid_through` 判斷「本月是否已繳」。
+
+## 本機執行
+
+需求：Node 22、pnpm 10、PostgreSQL 16（本機安裝或任何可連線的 PG 皆可，不依賴 Docker）。
+
+```bash
+pnpm install
+
+# 1. 準備資料庫連線
+cp apps/api/.env.example apps/api/.env      # 修改 DATABASE_URL / TEST_DATABASE_URL
+cp apps/web/.env.example apps/web/.env.local
+
+# 2. 建立資料表並寫入示範資料（seed 會清空所有資料表，僅供開發）
+pnpm db:migrate
+pnpm db:seed          # 會印出兩個品牌的 tenant / branch / member id 與網頁網址
+
+# 3. 啟動
+pnpm dev:api          # http://localhost:3001
+pnpm dev:web          # http://localhost:3000/?tenant=…&branch=…&member=…
+```
+
+若手邊沒有 PostgreSQL，可用 PG 16 binaries 起一個臨時 cluster（不可用 root 執行）：
+
+```bash
+initdb -D /path/to/pgdata -U postgres --auth=trust
+pg_ctl -D /path/to/pgdata -o "-p 5432 -c max_connections=300" -l pg.log start
+```
+
+### 示範資料（seed）
+
+| 品牌 | 類別 | 月費方案 |
+|---|---|---|
+| **體態美學所** | 動態團課、HYROX | `888 一年約`：動態團課 6 堂/月 + HYROX **無限**；`1088 無綁約`：動態團課 4 堂/月；`自由配`：動態團課無限（基本）+ 加購 HYROX（TODO） |
+| **瑜伽館** | 墊上瑜伽（每堂容量 7–10）、器械團課、1對1 皮拉提斯（一般／VIP 教室分價） | `888 一年約`：墊上瑜伽 6 + 器械團課 1 堂/月；`1088 無綁約`：墊上瑜伽 4 堂/月；`自由配`：墊上瑜伽無限（**假設**）+ 加購器械團課（TODO） |
+
+尚未決定的價格（自由配月費與加購價、點數方案價、1對1 一般/VIP 價格）一律存 `NULL` 並在名稱標示 **TODO**，未編造數字。
+瑜伽館示範了分館設定覆寫（`booking_open_days = 3`）。兩個品牌的會員刻意使用同一支手機號碼，證明會員只在 tenant 內唯一、不互通。
+
+### REST 端點
+
+所有請求都要帶 `X-Tenant-Id`。會員端點另需 `X-Member-Id`、員工端點需 `X-Staff-Id`（**驗證 stub**，之後換成 OTP/JWT）。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/branches/:branchId/sessions` | 可預約（已發布、未開始、未停課）的課程 |
+| GET | `/branches/:branchId/available-coaches?startAt=&minutes=&categoryId=` | 該時段有值班、且沒有其他課程衝突（可選：具該類別資格）的教練 |
+| GET | `/me` | 會員本人資料、可用點數、有效月費方案、已預約 |
+| POST | `/bookings`（header `Idempotency-Key`） | 預約：body `{ sessionId, paymentSource: "WALLET"\|"MEMBERSHIP", walletId?, membershipId? }`；首次 201，重送同 key 回 200 + `Idempotent-Replayed: true` |
+| POST | `/bookings/:id/cancel` | 會員取消（截止時間前才可，退位置與點數/額度） |
+| POST | `/admin/sessions` | 排課；`publish_at`、`booking_open_at` 依 tenant/分館設定計算，並檢查教練/教室時段衝突 |
+| POST | `/admin/sessions/:id/cancel` | 停課：所有預約取消並退還 |
+| POST | `/admin/bookings/:id/redeem` | 核銷：寫入 `redemption`，營收於此認列 |
+
+錯誤回應格式：`{ statusCode, code, message }`，`code` 例如 `SESSION_FULL`、`INSUFFICIENT_CREDIT`、`QUOTA_EXHAUSTED`、`MEMBERSHIP_UNPAID`、`CANCEL_DEADLINE_PASSED`、`ALREADY_BOOKED`、`IDEMPOTENCY_KEY_REUSED`。
+
+## 執行測試
+
+測試直接連 `TEST_DATABASE_URL` 指向的**真實 PostgreSQL**。測試開始前會執行 `prisma migrate deploy`（非破壞性，資料庫不存在會自動建立）。
+每個測試都建立自己獨立的 tenant（隨機 UUID），因此不需要清空資料庫，重跑也互不干擾。
+
+```bash
+# apps/api/.env 內設定 TEST_DATABASE_URL，例如
+# TEST_DATABASE_URL="postgresql://postgres@127.0.0.1:5432/athens_test?connection_limit=40&pool_timeout=30"
+pnpm test
+```
+
+測試涵蓋：
+
+- `tenant-isolation`：A 品牌讀不到、訂不到、取消不了 B 品牌的課；會員/員工身分綁定 tenant；不能用他牌錢包付款；Prisma 防護會擋下沒帶 `tenantId` 的查詢。
+- `booking`：點數扣款、重複預約、idempotency 重送與誤用、空/過期/類別不符錢包、預約時窗、停權會員、月額度用完、無限類別不扣但仍檢查狀態與繳費、加購 fallback、截止前/後取消、分館覆寫、停課全退、核銷。
+- `concurrency`：200 位不同會員同時搶 20 位 → 恰好 20 成功、`booked_count = 20`、無負餘額；同會員同 key 連點 10 次 → 1 筆預約、扣 1 點；同會員不同 key 連點 → 1 筆；月額度 3 堂、同時訂 10 堂 → 恰好 3 堂。
+- `coaches`：只列出值班涵蓋整個時段、且沒有衝突課程、（可選）有類別資格的教練。
+
+## 設計說明
+
+### 併發：搶課不超賣、不重複扣款
+
+預約在**單一交易**（READ COMMITTED）內完成，順序刻意安排：
+
+1. **檢查**：課程已發布、未停課、已開放預約、尚未開始；會員狀態為 ACTIVE。
+2. **先寫入 booking 列以佔用 idempotency key**。`(tenant_id, idempotency_key)` 有唯一索引：同一個 key 的並行請求會卡在這個 INSERT，等第一筆 commit 後拿到唯一鍵衝突 → 交易回滾 → 讀回既有預約並回 200（replay）。若第一筆失敗回滾，下一筆會正常繼續。另有 partial unique index `(session_id, member_id) WHERE status='BOOKED'`，同會員換不同 key 也只會有一筆有效預約。
+3. **條件式 UPDATE 佔位**：
+   ```sql
+   UPDATE session SET booked_count = booked_count + 1
+   WHERE id = $1 AND tenant_id = $2 AND status = 'NORMAL' AND booked_count < capacity
+   RETURNING booked_count
+   ```
+   這列的 row lock 讓搶課的交易在同一列上排隊；PostgreSQL 在 READ COMMITTED 下會於取得鎖後**重新評估 WHERE**，所以第 21 個人一定拿到 0 列 → `SESSION_FULL`。不需要 SELECT … FOR UPDATE，也沒有「先讀再寫」的競態。
+4. **條件式扣款**：
+   - 點數：`UPDATE member_wallet SET balance = balance - 1 WHERE … AND balance > 0 AND expires_at > now() AND expires_at >= 上課時間`（並檢查點數類別）。
+   - 月費：先檢查方案 ACTIVE、合約涵蓋上課日、`paid_through >= 上課日`；再依序嘗試基本權益、有效加購。有上限者以 `INSERT … ON CONFLICT DO NOTHING` 建立當月計數列，再 `UPDATE membership_usage SET used = used + 1 WHERE … AND used < quota`。`per_month` 為 NULL（無限）則不扣，但前面的狀態/繳費檢查照做。
+   - 一次預約恰好扣一點／一堂。
+5. 任一步失敗就丟例外，**整筆交易回滾**（含已佔的位置）。
+
+資料庫層的最後防線（migration `integrity_constraints`）：`CHECK (booked_count BETWEEN 0 AND capacity)`、`CHECK (balance >= 0)`、`CHECK (used BETWEEN 0 AND quota)`。即使程式有 bug，也只會變成錯誤而不會超賣或負餘額（測試期間曾刻意拿掉 `booked_count < capacity` 條件驗證：仍然只有 20 筆成功，其餘被 CHECK 擋下）。
+
+取消：以 `UPDATE booking … WHERE status='BOOKED'` 做狀態轉換，只有轉換成功的那一次才退位、退點／退額度，所以重複取消不會重複退款。
+停課：先鎖住並更新 session 為 `CANCELLED`（正在進行中的預約交易會先完成，之後的請求看到已停課），再把所有 BOOKED 預約改成 CANCELLED 並逐筆退還。
+
+500 人同時在線的考量：熱點只在單一 session 列，每筆交易持鎖時間是幾個毫秒；Prisma 連線池（`connection_limit`）與 `maxWait/timeout`（30 秒）設定足以排隊。若日後要更高峰值，可在前面加 Redis 預扣/排隊，但資料庫的條件式 UPDATE 仍是正確性的依據。
+
+### 租戶隔離
+
+- **每張表都有 `tenant_id`**；分館層級的表另有 `branch_id`，並用複合外鍵 `(tenant_id, branch_id) → branch(tenant_id, id)`，資料庫層就不可能把 A 品牌的教室掛到 B 品牌分館。
+- **每個請求解析 tenant**：`TenantMiddleware` 讀 `X-Tenant-Id`（之後可改為子網域/JWT claim），驗證存在後放進 request。
+- **身分綁定 tenant**：會員/員工驗證 stub 以 `(id, tenant_id)` 查詢，B 品牌會員帶 A 品牌 header 會得到 401。
+- **每個查詢都帶 tenant**：服務層所有 Prisma 查詢都以 `tenantId` 篩選；raw SQL 一律寫明 `tenant_id = $tenantId`。
+- **防呆**：`tenant-guard` Prisma extension 對所有租戶資料表的查詢/更新/刪除檢查 `where.tenantId`、對新增檢查 `data.tenantId`，漏寫就直接丟 `TenantScopeViolation`，在測試期間就會爆出來。
+- 讀不到別人的資源時一律回 404（不洩漏「存在但無權限」）。
+- 後續可加強：PostgreSQL Row-Level Security（`SET LOCAL app.tenant_id` + policy）作為第二道防線。
+
+### 其他規則
+
+- **設定**：`tenant_settings`（預設：開放預約 7 天前、發布 30 天前、取消截止 12 小時前、時區 Asia/Taipei），`branch_settings` 欄位為 NULL 即沿用 tenant 設定。`publish_at`／`booking_open_at` 在排課時計算並存在 session 上。
+- **月額度**：以分館時區的「上課日所在月份」（`YYYY-MM`）計數，月底未用完即失效、不遞延（新月份是新的一列）。
+- **教練**：會員只看得到該時段有值班、且當下沒有其他課的教練（`/available-coaches`）。
+- **營收認列**：購買時不認列；`redemption`（核銷）時認列，點數以 `member_wallet.unit_value` 計價。
+- **集團**：`tenant.group_id` 可為 NULL，供日後連結品牌；目前兩個品牌不共用會員與儲值。
+
+## 已知缺口／假設
+
+- 驗證只是 header stub；尚無登入、權限（`role.permissions`）未實際檢查（僅檢查員工是否屬於該分館）。
+- 私人課（1對1 / 1對多）目前只有「可選教練」查詢與 `course_price` 資料；「會員選教練＋教室後建立私人課並付款」流程尚未實作。
+- 月費方案的單堂營收分攤規則未定，核銷時 `amount` 為 NULL。
+- 自由配加購價格／堂數、點數方案價、1對1 價格皆為 TODO；瑜伽館自由配的基本無限類別（墊上瑜伽）為假設。
+- 金流、自動扣款、`paid_through` 的更新流程不在本切片範圍。
