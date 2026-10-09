@@ -6,6 +6,7 @@ import { BookingService } from './booking/booking.service';
 import { SessionsService } from './sessions/sessions.service';
 import { CoachesService } from './coaches/coaches.service';
 import { MembersService } from './members/members.service';
+import { CatalogService } from './catalog/catalog.service';
 import { AdminController, MemberController } from './api.controller';
 import { HealthController } from './health.controller';
 import { NotImplementedPaymentProvider, PAYMENT_PROVIDER } from './payment/payment-provider';
@@ -19,6 +20,7 @@ import { NotImplementedPaymentProvider, PAYMENT_PROVIDER } from './payment/payme
     SessionsService,
     CoachesService,
     MembersService,
+    CatalogService,
     { provide: PAYMENT_PROVIDER, useClass: NotImplementedPaymentProvider },
   ],
 })

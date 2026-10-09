@@ -4,6 +4,7 @@ import { BookingService } from './booking/booking.service';
 import { SessionsService, CreateSessionInput } from './sessions/sessions.service';
 import { CoachesService } from './coaches/coaches.service';
 import { MembersService } from './members/members.service';
+import { CatalogService } from './catalog/catalog.service';
 import { MemberAuthGuard, StaffAuthGuard } from './common/auth.guards';
 import { MemberId, StaffId, TenantId } from './common/request-context';
 import { badRequest, requireUuid } from './common/errors';
@@ -16,11 +17,35 @@ export class MemberController {
     private readonly sessions: SessionsService,
     private readonly coaches: CoachesService,
     private readonly members: MembersService,
+    private readonly catalog: CatalogService,
   ) {}
 
+  /** Course categories of the tenant (category tabs). */
+  @Get('course-categories')
+  categories(@TenantId() tenantId: string) {
+    return this.catalog.categories(tenantId);
+  }
+
+  /** Branch name + effective booking rules (booking window, cancel deadline, timezone). */
+  @Get('branches/:branchId')
+  branch(@TenantId() tenantId: string, @Param('branchId') branchId: string) {
+    return this.catalog.branch(tenantId, requireUuid(branchId, 'branchId'));
+  }
+
+  /** Bookable sessions; `?date=YYYY-MM-DD` limits to one day in the branch timezone. */
   @Get('branches/:branchId/sessions')
-  listSessions(@TenantId() tenantId: string, @Param('branchId') branchId: string) {
-    return this.sessions.listBookable(tenantId, requireUuid(branchId, 'branchId'));
+  listSessions(@TenantId() tenantId: string, @Param('branchId') branchId: string, @Query('date') date?: string) {
+    return this.sessions.listBookable(tenantId, requireUuid(branchId, 'branchId'), date);
+  }
+
+  /** Active coaches assigned to the branch with the categories they teach. */
+  @Get('branches/:branchId/coaches')
+  listCoaches(@TenantId() tenantId: string, @Param('branchId') branchId: string, @Query('categoryId') categoryId?: string) {
+    return this.coaches.listAtBranch(
+      tenantId,
+      requireUuid(branchId, 'branchId'),
+      categoryId ? requireUuid(categoryId, 'categoryId') : undefined,
+    );
   }
 
   @Get('branches/:branchId/available-coaches')
@@ -48,6 +73,20 @@ export class MemberController {
   @UseGuards(MemberAuthGuard)
   me(@TenantId() tenantId: string, @MemberId() memberId: string) {
     return this.members.me(tenantId, memberId);
+  }
+
+  /** Home summary: memberships with this month's quota usage, wallets, upcoming count. */
+  @Get('me/summary')
+  @UseGuards(MemberAuthGuard)
+  summary(@TenantId() tenantId: string, @MemberId() memberId: string, @Query('branchId') branchId?: string) {
+    return this.members.summary(tenantId, memberId, branchId ? requireUuid(branchId, 'branchId') : undefined);
+  }
+
+  /** The member's bookings: upcoming (with cancel deadline) and recent history. */
+  @Get('me/bookings')
+  @UseGuards(MemberAuthGuard)
+  myBookings(@TenantId() tenantId: string, @MemberId() memberId: string) {
+    return this.members.bookings(tenantId, memberId);
   }
 
   @Post('bookings')

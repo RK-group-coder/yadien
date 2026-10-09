@@ -36,4 +36,21 @@ export class CoachesService {
           WHERE q.tenant_id = c.tenant_id AND q.coach_id = c.id AND q.course_category_id = ${categoryId ?? null}::uuid))
       ORDER BY c.name`;
   }
+
+  /** All active coaches assigned to a branch, with the categories each may teach (optionally filtered). */
+  async listAtBranch(tenantId: string, branchId: string, categoryId?: string) {
+    const branch = await this.prisma.db.branch.findFirst({ where: { id: branchId, tenantId }, select: { id: true } });
+    if (!branch) throw notFound('BRANCH_NOT_FOUND');
+    const rows = await this.prisma.db.coach.findMany({
+      where: {
+        tenantId,
+        active: true,
+        branches: { some: { branchId, tenantId } },
+        ...(categoryId ? { categories: { some: { categoryId, tenantId } } } : {}),
+      },
+      select: { id: true, name: true, type: true, categories: { where: { tenantId }, select: { categoryId: true } } },
+      orderBy: { name: 'asc' },
+    });
+    return rows.map((c) => ({ id: c.id, name: c.name, type: c.type, categoryIds: c.categories.map((x) => x.categoryId) }));
+  }
 }

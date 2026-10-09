@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { badRequest, conflict, notFound, unauthorized } from '../common/errors';
-import { addDays, addMinutes } from '../common/time';
+import { addDays, addMinutes, localDate } from '../common/time';
 
 export interface CreateSessionInput {
   branchId: string;
@@ -23,27 +23,50 @@ export class SessionsService {
     private readonly settings: SettingsService,
   ) {}
 
-  /** Sessions a member can see: published, not started, not cancelled. */
-  async listBookable(tenantId: string, branchId: string) {
+  /**
+   * Sessions a member can see: published, not started, not cancelled.
+   * With `date` (YYYY-MM-DD), only sessions starting on that calendar day in the branch timezone.
+   */
+  async listBookable(tenantId: string, branchId: string, date?: string) {
     const branch = await this.prisma.db.branch.findFirst({ where: { id: branchId, tenantId }, select: { id: true } });
     if (!branch) throw notFound('BRANCH_NOT_FOUND');
     const now = new Date();
-    const rows = await this.prisma.db.session.findMany({
-      where: { tenantId, branchId, status: 'NORMAL', publishAt: { lte: now }, startAt: { gt: now } },
+    let range: { gte: Date; lt: Date } | undefined;
+    let tz: string | undefined;
+    if (date !== undefined) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+        throw badRequest('INVALID_INPUT', 'date must be YYYY-MM-DD');
+      }
+      tz = (await this.settings.effective(tenantId, branchId)).timezone;
+      // Any timezone offset is within ±14h: fetch a padded UTC window, then filter by local date.
+      const midnightUtc = Date.parse(`${date}T00:00:00Z`);
+      range = { gte: new Date(midnightUtc - 14 * 3_600_000), lt: new Date(midnightUtc + 38 * 3_600_000) };
+    }
+    const found = await this.prisma.db.session.findMany({
+      where: {
+        tenantId,
+        branchId,
+        status: 'NORMAL',
+        publishAt: { lte: now },
+        startAt: range ? { gt: now, gte: range.gte, lt: range.lt } : { gt: now },
+      },
       orderBy: { startAt: 'asc' },
       take: 200,
       include: {
-        course: { select: { name: true, type: true, category: { select: { code: true, name: true } } } },
+        course: { select: { name: true, type: true, categoryId: true, category: { select: { code: true, name: true } } } },
         coach: { select: { id: true, name: true, type: true } },
         room: { select: { name: true, tier: true } },
       },
     });
+    const rows = tz ? found.filter((s) => localDate(s.startAt, tz!) === date) : found;
     return rows.map((s) => ({
       id: s.id,
       startAt: s.startAt,
       minutes: s.minutes,
+      courseId: s.courseId,
       course: s.course.name,
       courseType: s.course.type,
+      categoryId: s.course.categoryId,
       category: s.course.category,
       coach: s.coach,
       room: s.room,
