@@ -1,7 +1,7 @@
 # 雅典健身 SaaS（第一個切片）
 
 多品牌（tenant）健身房營運 SaaS 的第一個可執行切片：資料模型、租戶隔離、**預約／取消／停課**核心流程，
-以及在真實 PostgreSQL 上跑的整合測試（含 200 人搶 20 位的併發測試）。
+以及在真實 PostgreSQL 上跑的整合測試（含 200 人搶 20 位的併發測試），和會員端行動版網頁（Web MVP）。
 
 > 本切片**不含**：金流（只留 `PaymentProvider` 介面，預設將接土地銀行）、通知、後台 UI。
 
@@ -20,12 +20,18 @@ athens-gym-saas/
 │   │   │   ├── prisma/              PrismaService + 租戶防護 extension
 │   │   │   ├── booking/             預約、取消、停課、核銷（交易與併發控制都在這）
 │   │   │   ├── sessions/            可預約課表、排課
-│   │   │   ├── coaches/             指定時段可選教練
+│   │   │   ├── coaches/             指定時段可選教練、分館教練列表
+│   │   │   ├── catalog/             課程類別、分館資訊（含有效設定）
+│   │   │   ├── members/             會員摘要（本月額度）、我的預約
 │   │   │   ├── settings/            tenant 設定 + 分館覆寫
 │   │   │   ├── payment/             PaymentProvider 介面 stub
 │   │   │   └── api.controller.ts    REST 端點
 │   │   └── test/                    整合測試（Jest，連真實 Postgres）
-│   └── web/                 Next.js（App Router）最小骨架：分館課表 + 預約按鈕
+│   └── web/                 Next.js（App Router）會員端行動版網頁
+│       └── app/
+│           ├── page.tsx             讀取網址參數 / 環境變數後載入 App
+│           ├── globals.css          品牌色票（淺色/深色）、字型、動畫
+│           └── member/              MemberApp（各畫面）、API client、錯誤訊息、日期工具
 └── README.md
 ```
 
@@ -51,7 +57,7 @@ pnpm install
 
 # 1. 準備資料庫連線
 cp apps/api/.env.example apps/api/.env      # 修改 DATABASE_URL / TEST_DATABASE_URL
-cp apps/web/.env.example apps/web/.env.local
+cp apps/web/.env.example apps/web/.env.local  # NEXT_PUBLIC_API_URL 與預設 tenant/branch/member
 
 # 2. 建立資料表並寫入示範資料（seed 會清空所有資料表，僅供開發）
 pnpm db:migrate
@@ -61,6 +67,31 @@ pnpm db:seed          # 會印出兩個品牌的 tenant / branch / member id 與
 pnpm dev:api          # http://localhost:3001
 pnpm dev:web          # http://localhost:3000/?tenant=…&branch=…&member=…
 ```
+
+連接埠與 CORS：
+
+- API 用 `PORT`（預設 3001），並只允許 `WEB_ORIGIN`（預設 `http://localhost:3000`）跨來源呼叫。
+- 網頁的 `dev`／`start` 直接用 `next dev`／`next start`，所以 `PORT` 也能改網頁的連接埠；換埠時記得同步 `WEB_ORIGIN`，以及網頁的 `NEXT_PUBLIC_API_URL`（`NEXT_PUBLIC_*` 在 `next build` 時就寫進程式，正式建置後要改需重新 build）。
+
+```bash
+# 例：API 在 3011、網頁在 3100
+PORT=3011 WEB_ORIGIN=http://localhost:3100 pnpm dev:api
+PORT=3100 NEXT_PUBLIC_API_URL=http://localhost:3011 pnpm dev:web
+```
+
+## 會員端網頁（apps/web）
+
+依核准的設計稿（Material 3 Expressive 風格、品牌色票、Noto Serif TC 標題 + Noto Sans TC 內文）實作的行動版網頁，桌機上置中顯示、最寬 440px。
+
+- **品牌／分館／會員**從網址帶入：`/?tenant=<tenantId>&branch=<branchId>&member=<memberId>`；沒帶時改用
+  `NEXT_PUBLIC_TENANT_ID`、`NEXT_PUBLIC_BRANCH_ID`、`NEXT_PUBLIC_MEMBER_ID`（`.env.example` 預設為 seed 的體態美學所）。`member` 目前就是驗證 stub（之後換成手機 OTP 登入）。
+- **淺色／深色**預設跟隨系統（`prefers-color-scheme`），可在「設定」手動切換並記在 localStorage（`athens.theme`），也可以改回跟隨系統。動畫在 `prefers-reduced-motion` 時關閉。
+- **流程**：首頁（會員方案卡：本月剩餘堂數、點數；本週精選課程；立即預約／團課預約／我的預約）→ 預約方式（依據教練／依據時間）→ 日期（今天起依分館設定的可預約天數，沒有課的日期不可選）→ 時段（當天實際課程，額滿／未開放／已預約的時段停用）→ 確認（依類別分頁、教練卡片、時間／課程／場館／扣抵方式，滑動或點按確定預約）→ 預約成功 → 我的預約（即將到來＋歷史紀錄，取消有確認視窗，超過取消期限的按鈕停用）。
+- **扣抵方式**在確認頁就先顯示：優先使用有額度、已繳費、在合約期內的月費方案，否則用適用的點數；都不行就不能送出並說明原因。伺服器仍會在交易內重新檢查。
+- **預約請求**帶 `Idempotency-Key`：同一堂課的同一次預約意圖共用一把 key，網路錯誤重試不會重複扣款；收到明確錯誤後才換新 key。
+- API 錯誤碼（`SESSION_FULL`、`NO_ENTITLEMENT`、`QUOTA_EXHAUSTED`、`BOOKING_NOT_OPEN`、`CANCEL_DEADLINE_PASSED`…）都轉成繁體中文提示。
+- 收藏的教練存在 localStorage（依 tenant 分開）；首頁右下的咖啡按鈕是「館內點餐」，第二階段才開放，目前只顯示提示。
+- 價格若為暫定值（名稱含「（暫定）」），畫面上顯示價格時一律加註「（暫定價）」。
 
 若手邊沒有 PostgreSQL，可用 PG 16 binaries 起一個臨時 cluster（不可用 root 執行）：
 
@@ -73,10 +104,10 @@ pg_ctl -D /path/to/pgdata -o "-p 5432 -c max_connections=300" -l pg.log start
 
 | 品牌 | 類別 | 月費方案 |
 |---|---|---|
-| **體態美學所** | 動態團課、HYROX | `888 一年約`：動態團課 6 堂/月 + HYROX **無限**；`1088 無綁約`：動態團課 4 堂/月；`自由配`：動態團課無限（基本）+ 加購 HYROX（TODO） |
-| **瑜伽館** | 墊上瑜伽（每堂容量 7–10）、器械團課、1對1 皮拉提斯（一般／VIP 教室分價） | `888 一年約`：墊上瑜伽 6 + 器械團課 1 堂/月；`1088 無綁約`：墊上瑜伽 4 堂/月；`自由配`：墊上瑜伽無限（**假設**）+ 加購器械團課（TODO） |
+| **體態美學所** | 動態團課、HYROX | `888 一年約`：動態團課 6 堂/月 + HYROX **無限**；`1088 無綁約`：動態團課 4 堂/月；`自由配（暫定）` NT$1,288/月：動態團課無限（基本）+ 加購 HYROX（暫定 NT$300/月、4 堂） |
+| **瑜伽館** | 墊上瑜伽（每堂容量 7–10）、器械團課、1對1 皮拉提斯（一般／VIP 教室分價） | `888 一年約`：墊上瑜伽 6 + 器械團課 1 堂/月；`1088 無綁約`：墊上瑜伽 4 堂/月；`自由配（暫定）` NT$1,288/月：墊上瑜伽無限（**假設**）+ 加購器械團課（暫定 NT$400/月、4 堂）；1對1 皮拉提斯 一般 NT$1,800／VIP NT$2,200（暫定） |
 
-尚未決定的價格（自由配月費與加購價、點數方案價、1對1 一般/VIP 價格）一律存 `NULL` 並在名稱標示 **TODO**，未編造數字。
+尚未拍板的價格（自由配月費與加購價、點數方案價〔團課 10 堂 NT$3,000、1對1 皮拉提斯 10 堂 NT$16,000〕、1對1 一般/VIP 價格）先填入**暫定值**：方案／點數方案名稱加上「（暫定）」，`seed.ts` 該行註記 `// 暫定`，會員端畫面顯示這些價格時也會標示「（暫定價）」。正式價格確定後只要改 seed／後台資料即可。
 瑜伽館示範了分館設定覆寫（`booking_open_days = 3`）。兩個品牌的會員刻意使用同一支手機號碼，證明會員只在 tenant 內唯一、不互通。
 
 ### REST 端點
@@ -85,9 +116,14 @@ pg_ctl -D /path/to/pgdata -o "-p 5432 -c max_connections=300" -l pg.log start
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/branches/:branchId/sessions` | 可預約（已發布、未開始、未停課）的課程 |
+| GET | `/course-categories` | 品牌的課程類別（會員端分類分頁） |
+| GET | `/branches/:branchId` | 分館名稱、品牌名稱與有效設定（可預約天數、取消截止時數、時區） |
+| GET | `/branches/:branchId/sessions[?date=YYYY-MM-DD]` | 可預約（已發布、未開始、未停課）的課程；帶 `date` 時只回傳分館時區該日的課 |
+| GET | `/branches/:branchId/coaches[?categoryId=]` | 分館在職教練與可教類別 |
 | GET | `/branches/:branchId/available-coaches?startAt=&minutes=&categoryId=` | 該時段有值班、且沒有其他課程衝突（可選：具該類別資格）的教練 |
 | GET | `/me` | 會員本人資料、可用點數、有效月費方案、已預約 |
+| GET | `/me/summary[?branchId=]` | 會員首頁摘要：有效方案與**本月**各類別已用／剩餘堂數（含有效加購）、可用點數、即將到來的預約數 |
+| GET | `/me/bookings` | 我的預約：`upcoming`（含取消截止時間與是否可取消）與 `history`（最近 30 筆） |
 | POST | `/bookings`（header `Idempotency-Key`） | 預約：body `{ sessionId, paymentSource: "WALLET"\|"MEMBERSHIP", walletId?, membershipId? }`；首次 201，重送同 key 回 200 + `Idempotent-Replayed: true` |
 | POST | `/bookings/:id/cancel` | 會員取消（截止時間前才可，退位置與點數/額度） |
 | POST | `/admin/sessions` | 排課；`publish_at`、`booking_open_at` 依 tenant/分館設定計算，並檢查教練/教室時段衝突 |
@@ -113,6 +149,7 @@ pnpm test
 - `booking`：點數扣款、重複預約、idempotency 重送與誤用、空/過期/類別不符錢包、預約時窗、停權會員、月額度用完、無限類別不扣但仍檢查狀態與繳費、加購 fallback、截止前/後取消、分館覆寫、停課全退、核銷。
 - `concurrency`：200 位不同會員同時搶 20 位 → 恰好 20 成功、`booked_count = 20`、無負餘額；同會員同 key 連點 10 次 → 1 筆預約、扣 1 點；同會員不同 key 連點 → 1 筆；月額度 3 堂、同時訂 10 堂 → 恰好 3 堂。
 - `coaches`：只列出值班涵蓋整個時段、且沒有衝突課程、（可選）有類別資格的教練。
+- `member-app`：會員端讀取端點：類別、分館設定（含分館覆寫）、分館教練、依分館時區篩選單日課程（含跨 UTC 日界）、本月額度摘要（含加購、無限）、我的預約（即將到來／歷史、取消期限），以及跨 tenant／跨會員都讀不到。
 
 ## 設計說明
 
@@ -165,5 +202,7 @@ pnpm test
 - 驗證只是 header stub；尚無登入、權限（`role.permissions`）未實際檢查（僅檢查員工是否屬於該分館）。
 - 私人課（1對1 / 1對多）目前只有「可選教練」查詢與 `course_price` 資料；「會員選教練＋教室後建立私人課並付款」流程尚未實作。
 - 月費方案的單堂營收分攤規則未定，核銷時 `amount` 為 NULL。
-- 自由配加購價格／堂數、點數方案價、1對1 價格皆為 TODO；瑜伽館自由配的基本無限類別（墊上瑜伽）為假設。
+- 自由配月費與加購價格／堂數、點數方案價、1對1 價格皆為**暫定值**（見示範資料）；瑜伽館自由配的基本無限類別（墊上瑜伽）為假設。`course_price`（1對1 一般/VIP）沒有名稱欄位，暫定標記只在 seed 註解；會員端目前也不顯示這些價格。
+- 會員端「依教練」的確認頁以**該時段實際開課的課程與其教練**為準：`/available-coaches` 會排除當下已有課的教練，是給之後「私人課選教練」用的，和團課的授課教練互斥，所以團課流程沒有用它；私人課（選教練＋教室再付款）流程尚未實作。
+- 設計稿確認頁的「備註」欄位沒有對應的資料欄位，暫不提供；「課前提醒」開關只記在瀏覽器，推播尚未實作；「館內點餐」為第二階段；首頁搜尋列的麥克風圖示僅為裝飾。
 - 金流、自動扣款、`paid_through` 的更新流程不在本切片範圍。

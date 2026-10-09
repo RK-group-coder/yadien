@@ -1,0 +1,42 @@
+import { ApiError } from './api';
+
+const MESSAGES: Record<string, string> = {
+  SESSION_FULL: '這堂課已額滿，換個時段試試看',
+  NO_ENTITLEMENT: '你的方案不包含這類課程',
+  QUOTA_EXHAUSTED: '本月這類課程的堂數已用完',
+  INSUFFICIENT_CREDIT: '點數不足、已過期，或不適用這堂課',
+  MEMBERSHIP_UNPAID: '本月方案尚未繳費，暫時無法用方案預約',
+  MEMBERSHIP_NOT_IN_CONTRACT: '上課日不在合約期間內',
+  MEMBERSHIP_INACTIVE: '方案目前不是有效狀態',
+  MEMBERSHIP_NOT_FOUND: '找不到你的會員方案',
+  BOOKING_NOT_OPEN: '這堂課還沒開放預約（不在可預約期間內）',
+  SESSION_STARTED: '課程已經開始，無法預約',
+  SESSION_CANCELLED: '這堂課已停課',
+  SESSION_NOT_FOUND: '找不到這堂課，可能已下架',
+  ALREADY_BOOKED: '你已經預約過這堂課了',
+  IDEMPOTENCY_KEY_REUSED: '預約請求重複，請重新整理後再試',
+  CANCEL_DEADLINE_PASSED: '已超過取消期限，無法取消',
+  NOT_CANCELLABLE: '這筆預約已無法取消',
+  BOOKING_NOT_FOUND: '找不到這筆預約',
+  MEMBER_INACTIVE: '會員帳號已停權，請洽櫃台',
+  MEMBER_NOT_FOUND: '找不到會員資料',
+  MEMBER_AUTH_REQUIRED: '請先登入會員',
+  TENANT_REQUIRED: '網址缺少品牌代碼',
+  TENANT_NOT_FOUND: '找不到這個品牌，請確認網址',
+  BRANCH_NOT_FOUND: '找不到這個分館，請確認網址',
+  INVALID_INPUT: '資料格式不正確',
+  NETWORK: '網路連線失敗，請再試一次',
+};
+
+/** Traditional Chinese message for an API error code. */
+export function errorMessage(e: unknown, ctx: { cancelDeadlineHours?: number } = {}): string {
+  if (e instanceof ApiError) {
+    if (e.code === 'CANCEL_DEADLINE_PASSED' && ctx.cancelDeadlineHours !== undefined) {
+      return `已超過取消期限（課前 ${ctx.cancelDeadlineHours} 小時），無法取消`;
+    }
+    if (MESSAGES[e.code]) return MESSAGES[e.code];
+    if (e.status >= 500) return '系統忙碌中，請稍後再試';
+    return `發生錯誤（${e.code}）`;
+  }
+  return '發生未預期的錯誤，請再試一次';
+}

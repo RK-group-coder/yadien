@@ -1,0 +1,149 @@
+/** Typed client for the API endpoints the member app uses. */
+
+export interface Category { id: string; code: string; name: string }
+export type CoachType = 'STAFF' | 'FREELANCE';
+
+export interface BranchInfo {
+  id: string;
+  name: string;
+  tenantName: string;
+  timezone: string;
+  bookingOpenDays: number;
+  cancelDeadlineHours: number;
+}
+
+export interface SessionRow {
+  id: string;
+  startAt: string;
+  minutes: number;
+  courseId: string;
+  course: string;
+  courseType: 'GROUP' | 'PRIVATE';
+  categoryId: string;
+  category: { code: string; name: string };
+  coach: { id: string; name: string; type: CoachType };
+  room: { name: string; tier: 'OPEN' | 'VIP' };
+  capacity: number;
+  bookedCount: number;
+  seatsLeft: number;
+  bookingOpen: boolean;
+  bookingOpenAt: string;
+}
+
+export interface CoachRow { id: string; name: string; type: CoachType; categoryIds: string[] }
+
+export interface Quota {
+  source: string;
+  label: string;
+  categoryId: string;
+  category: { code: string; name: string };
+  perMonth: number | null;
+  used: number;
+  remaining: number | null;
+}
+
+export interface Summary {
+  member: { id: string; name: string; phone: string; status: 'ACTIVE' | 'SUSPENDED' } | null;
+  timezone: string;
+  period: string;
+  memberships: {
+    id: string;
+    planName: string;
+    planCode: string;
+    monthlyPrice: string | null;
+    contractMonths: number | null;
+    billingMode: 'RECURRING' | 'MANUAL';
+    contractStart: string;
+    contractEnd: string | null;
+    paidThrough: string | null;
+    quotas: Quota[];
+  }[];
+  wallets: {
+    id: string;
+    name: string;
+    categoryId: string | null;
+    balance: number;
+    expiresAt: string;
+    plan: { name: string; credits: number; price: string | null } | null;
+  }[];
+  upcomingBookings: number;
+}
+
+export interface BookingRow {
+  id: string;
+  status: 'BOOKED' | 'CANCELLED' | 'REDEEMED';
+  paymentSource: 'WALLET' | 'MEMBERSHIP';
+  createdAt: string;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  cancelDeadline: string;
+  cancellable: boolean;
+  session: {
+    id: string;
+    startAt: string;
+    minutes: number;
+    status: 'NORMAL' | 'CANCELLED';
+    course: string;
+    categoryId: string;
+    category: { code: string; name: string };
+    coach: { id: string; name: string; type: CoachType };
+    room: { name: string; tier: 'OPEN' | 'VIP' };
+    branch: { id: string; name: string };
+  };
+}
+
+export interface MyBookings { upcoming: BookingRow[]; history: BookingRow[] }
+
+export type PaymentChoice =
+  | { paymentSource: 'MEMBERSHIP'; membershipId: string }
+  | { paymentSource: 'WALLET'; walletId: string };
+
+/** An API failure with the server's stable error code (or NETWORK when no response came back). */
+export class ApiError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+export interface ApiConfig { apiUrl: string; tenantId: string; branchId: string; memberId: string }
+
+export function createApi(cfg: ApiConfig) {
+  async function req<T>(path: string, init: RequestInit = {}, member = false): Promise<T> {
+    const headers: Record<string, string> = { 'X-Tenant-Id': cfg.tenantId, ...(init.headers as Record<string, string>) };
+    if (member) headers['X-Member-Id'] = cfg.memberId;
+    if (init.body) headers['Content-Type'] = 'application/json';
+    let res: Response;
+    try {
+      res = await fetch(cfg.apiUrl + path, { ...init, headers, cache: 'no-store' });
+    } catch {
+      throw new ApiError(0, 'NETWORK', 'network error');
+    }
+    const text = await res.text();
+    let body: any = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      /* non-JSON error page */
+    }
+    if (!res.ok) throw new ApiError(res.status, body?.code ?? `HTTP_${res.status}`, body?.message ?? res.statusText);
+    return body as T;
+  }
+  const b = encodeURIComponent(cfg.branchId);
+  return {
+    branch: () => req<BranchInfo>(`/branches/${b}`),
+    categories: () => req<Category[]>('/course-categories'),
+    coaches: () => req<CoachRow[]>(`/branches/${b}/coaches`),
+    sessions: (date?: string) => req<SessionRow[]>(`/branches/${b}/sessions${date ? `?date=${date}` : ''}`),
+    summary: () => req<Summary>(`/me/summary?branchId=${b}`, {}, true),
+    bookings: () => req<MyBookings>('/me/bookings', {}, true),
+    book: (sessionId: string, pay: PaymentChoice, idempotencyKey: string) =>
+      req<{ id: string; status: string }>(
+        '/bookings',
+        { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ sessionId, ...pay }) },
+        true,
+      ),
+    cancel: (bookingId: string) => req<BookingRow>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, { method: 'POST' }, true),
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;
