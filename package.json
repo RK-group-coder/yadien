@@ -1,0 +1,14 @@
+{
+  "name": "athens-gym-saas",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev:api": "pnpm --filter @athens/api start:dev",
+    "dev:web": "pnpm --filter @athens/web dev",
+    "db:migrate": "pnpm --filter @athens/api prisma:migrate",
+    "db:seed": "pnpm --filter @athens/api seed",
+    "test": "pnpm --filter @athens/api test",
+    "build": "pnpm -r build"
+  }
+}
