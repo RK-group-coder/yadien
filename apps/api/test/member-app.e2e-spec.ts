@@ -60,7 +60,7 @@ describe('member app read endpoints', () => {
     expect(all.status).toBe(200);
     const byId = Object.fromEntries(all.body.map((c: any) => [c.id, c]));
     expect(Object.keys(byId).sort()).toEqual([w.coachId, hy.id].sort());
-    expect(byId[hy.id]).toEqual({ id: hy.id, name: 'Hyrox coach', type: 'FREELANCE', categoryIds: [w.otherCategoryId] });
+    expect(byId[hy.id]).toEqual({ id: hy.id, name: 'Hyrox coach', type: 'FREELANCE', avatarUrl: null, photoUrl: null, categoryIds: [w.otherCategoryId] });
 
     const f = await api(t, 'GET', `/branches/${w.branchId}/coaches?categoryId=${w.otherCategoryId}`, { tenantId: w.tenantId });
     expect(f.body.map((c: any) => c.id)).toEqual([hy.id]);

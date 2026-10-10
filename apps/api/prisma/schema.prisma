@@ -90,6 +90,15 @@ enum WalletTxnReason {
   @@map("wallet_txn_reason")
 }
 
+enum FoodOrderStatus {
+  PLACED // 已下單，等待製作
+  READY // 可取餐
+  PICKED_UP // 已取餐（櫃台收款）
+  CANCELLED
+
+  @@map("food_order_status")
+}
+
 // ---------- organisation ----------
 
 /// 集團: optional level above tenant so brands can be linked later. Nothing uses it yet.
@@ -149,6 +158,8 @@ model Branch {
   coachBranches CoachBranch[]
   coachShifts   CoachShift[]
   staffBranches StaffBranch[]
+  menuItems     MenuItem[]
+  foodOrders    FoodOrder[]
 
   @@unique([tenantId, id]) // lets child tables use composite FKs (tenant_id, branch_id)
   @@index([tenantId])
@@ -217,6 +228,10 @@ model Coach {
   name       String
   type       CoachType
   active     Boolean               @default(true)
+  /// Square headshot (cards, lists). NULL = show the initial.
+  avatarUrl  String?               @map("avatar_url")
+  /// Portrait 2:3 full-body photo for the coach profile.
+  photoUrl   String?               @map("photo_url")
   tenant     Tenant                @relation(fields: [tenantId], references: [id])
   staff      Staff?                @relation(fields: [staffId], references: [id])
   branches   CoachBranch[]
@@ -375,6 +390,7 @@ model Member {
   wallets     MemberWallet[]
   memberships Membership[]
   bookings    Booking[]
+  foodOrders  FoodOrder[]
 
   @@unique([tenantId, phone])
   @@map("member")
@@ -600,4 +616,66 @@ model Redemption {
 
   @@index([tenantId, branchId, redeemedAt])
   @@map("redemption")
+}
+
+// ---------- 館內點餐 (pre-order, pick up at the counter) ----------
+
+/// A branch café's menu. Payment is taken at the counter on pickup in this slice.
+model MenuItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  branchId    String          @map("branch_id") @db.Uuid
+  section     String // menu group shown as a tab, e.g. 蛋白飲 / 咖啡茶飲 / 輕食
+  name        String
+  description String?
+  price       Decimal         @db.Decimal(10, 2)
+  imageUrl    String?         @map("image_url")
+  available   Boolean         @default(true) // false = sold out today, still listed
+  active      Boolean         @default(true) // false = removed from the menu
+  sortOrder   Int             @default(0) @map("sort_order")
+  branch      Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  orderItems  FoodOrderItem[]
+
+  @@index([tenantId, branchId])
+  @@map("menu_item")
+}
+
+/// One pre-order. Name / price of each line are snapshotted so later menu edits don't rewrite history.
+model FoodOrder {
+  id             String          @id @default(uuid()) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  branchId       String          @map("branch_id") @db.Uuid
+  memberId       String          @map("member_id") @db.Uuid
+  pickupAt       DateTime        @map("pickup_at") @db.Timestamptz(3)
+  pickupCode     String          @map("pickup_code") // 4 digits, read out at the counter
+  status         FoodOrderStatus @default(PLACED)
+  total          Decimal         @db.Decimal(10, 2)
+  note           String?
+  idempotencyKey String          @map("idempotency_key")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  pickedUpAt     DateTime?       @map("picked_up_at") @db.Timestamptz(3)
+  branch         Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  member         Member          @relation(fields: [memberId], references: [id])
+  items          FoodOrderItem[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, memberId])
+  @@index([tenantId, branchId, pickupAt])
+  @@map("food_order")
+}
+
+model FoodOrderItem {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  orderId    String    @map("order_id") @db.Uuid
+  menuItemId String    @map("menu_item_id") @db.Uuid
+  name       String
+  unitPrice  Decimal   @map("unit_price") @db.Decimal(10, 2)
+  qty        Int
+  order      FoodOrder @relation(fields: [orderId], references: [id])
+  menuItem   MenuItem  @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@map("food_order_item")
 }

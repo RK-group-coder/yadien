@@ -48,6 +48,11 @@ function plusMonths(d: Date, m: number): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + m, d.getUTCDate() - 1));
 }
 
+/** Demo coach photos, served by the web app from apps/web/public/coaches. */
+function photos(slug: string) {
+  return { avatarUrl: `/coaches/${slug}-avatar.jpg`, photoUrl: `/coaches/${slug}-photo.jpg` };
+}
+
 async function wipe() {
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
@@ -93,6 +98,23 @@ async function sessions(
   await prisma.session.createMany({ data });
 }
 
+/** 館內點餐 demo menu. Every price is 暫定 (placeholder) until the café sets its prices. */
+async function menu(tenantId: string, branchId: string) {
+  const items: [section: string, name: string, description: string, price: number][] = [
+    ['蛋白飲', '木瓜蛋白飲', '新鮮木瓜、鮮奶、乳清蛋白，蛋白質約 25g', 150], // 暫定
+    ['蛋白飲', '香蕉可可蛋白飲', '香蕉、無糖可可、乳清蛋白', 140], // 暫定
+    ['蛋白飲', '莓果優格蛋白飲', '綜合莓果、希臘優格、乳清蛋白', 150], // 暫定
+    ['咖啡茶飲', '美式咖啡', '單品豆，冰 / 熱', 70], // 暫定
+    ['咖啡茶飲', '燕麥拿鐵', '燕麥奶，冰 / 熱', 110], // 暫定
+    ['咖啡茶飲', '無糖綠茶', '冷泡', 50], // 暫定
+    ['輕食', '舒肥雞胸藜麥沙拉', '舒肥雞胸、藜麥、時蔬', 180], // 暫定
+    ['輕食', '地瓜水煮蛋餐盒', '烤地瓜、水煮蛋兩顆', 120], // 暫定
+  ];
+  await prisma.menuItem.createMany({
+    data: items.map(([section, name, description, price], i) => ({ tenantId, branchId, section, name, description, price, sortOrder: i })),
+  });
+}
+
 async function seedBodyAesthetics() {
   const tenantId = IDS.bodyTenant;
   const branchId = IDS.bodyBranch;
@@ -108,13 +130,14 @@ async function seedBodyAesthetics() {
   const dyn = await prisma.courseCategory.create({ data: { tenantId, code: 'DYNAMIC', name: '動態團課' } });
   const hyrox = await prisma.courseCategory.create({ data: { tenantId, code: 'HYROX', name: 'HYROX' } });
 
-  const c1 = await prisma.coach.create({ data: { tenantId, name: '阿傑教練', type: 'STAFF' } });
-  const c2 = await prisma.coach.create({ data: { tenantId, name: 'Mia 教練', type: 'FREELANCE' } });
+  const c1 = await prisma.coach.create({ data: { tenantId, name: '阿傑教練', type: 'STAFF', ...photos('ajie') } });
+  const c2 = await prisma.coach.create({ data: { tenantId, name: 'Mia 教練', type: 'FREELANCE', ...photos('mia') } });
   for (const c of [c1, c2]) {
     await prisma.coachBranch.create({ data: { tenantId, coachId: c.id, branchId } });
     for (const cat of [dyn, hyrox]) await prisma.coachCourseCategory.create({ data: { tenantId, coachId: c.id, categoryId: cat.id } });
   }
   await shifts(tenantId, branchId, [c1.id, c2.id]);
+  await menu(tenantId, branchId);
 
   const room = await prisma.room.create({ data: { tenantId, branchId, name: '團課教室', tier: 'OPEN', capacity: 20 } });
   const burn = await prisma.course.create({
@@ -194,8 +217,8 @@ async function seedYoga() {
   const pil = await prisma.courseCategory.create({ data: { tenantId, code: 'PILATES_1ON1', name: '1對1 皮拉提斯' } });
 
   const y1 = await prisma.coach.create({ data: { tenantId, name: 'Yuki 老師', type: 'STAFF' } });
-  const y2 = await prisma.coach.create({ data: { tenantId, name: '安娜老師', type: 'FREELANCE' } });
-  const y3 = await prisma.coach.create({ data: { tenantId, name: '小林老師', type: 'FREELANCE' } });
+  const y2 = await prisma.coach.create({ data: { tenantId, name: '安娜老師', type: 'FREELANCE', ...photos('anna') } });
+  const y3 = await prisma.coach.create({ data: { tenantId, name: '小林老師', type: 'FREELANCE', ...photos('lin') } });
   const quals: [typeof y1, (typeof mat)[]][] = [
     [y1, [mat, ref]],
     [y2, [ref, pil]],
@@ -206,6 +229,7 @@ async function seedYoga() {
     for (const cat of cats) await prisma.coachCourseCategory.create({ data: { tenantId, coachId: c.id, categoryId: cat.id } });
   }
   await shifts(tenantId, branchId, [y1.id, y2.id, y3.id]);
+  await menu(tenantId, branchId);
 
   const matRoom = await prisma.room.create({ data: { tenantId, branchId, name: '墊上教室', tier: 'OPEN', capacity: 10 } });
   const refRoom = await prisma.room.create({ data: { tenantId, branchId, name: '器械教室', tier: 'OPEN', capacity: 6 } });

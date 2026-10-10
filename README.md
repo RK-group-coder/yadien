@@ -129,6 +129,12 @@ pg_ctl -D /path/to/pgdata -o "-p 5432 -c max_connections=300" -l pg.log start
 | POST | `/admin/sessions` | 排課；`publish_at`、`booking_open_at` 依 tenant/分館設定計算，並檢查教練/教室時段衝突 |
 | POST | `/admin/sessions/:id/cancel` | 停課：所有預約取消並退還 |
 | POST | `/admin/bookings/:id/redeem` | 核銷：寫入 `redemption`，營收於此認列 |
+| GET | `/branches/:branchId/menu` | 館內點餐菜單（售完的品項 `available: false`）與目前可選的取餐時段 `pickup.slots` |
+| GET | `/me/orders` | 我的點餐：`upcoming`（待取餐）與 `history` |
+| POST | `/orders`（header `Idempotency-Key`） | 預約取餐：body `{ branchId, pickupAt, items: [{ menuItemId, qty }], note? }`；價格以下單當下的菜單為準並存入訂單明細，取餐時於櫃台付款 |
+| POST | `/orders/:id/cancel` | 會員取消點餐（取餐前 15 分鐘前、尚未製作才可） |
+| GET | `/admin/branches/:branchId/orders[?date=]` | 櫃台：某日要取餐的訂單（含會員姓名電話） |
+| POST | `/admin/orders/:id/ready`、`/admin/orders/:id/pick-up` | 櫃台：製作完成／已取餐 |
 
 錯誤回應格式：`{ statusCode, code, message }`，`code` 例如 `SESSION_FULL`、`INSUFFICIENT_CREDIT`、`QUOTA_EXHAUSTED`、`MEMBERSHIP_UNPAID`、`CANCEL_DEADLINE_PASSED`、`ALREADY_BOOKED`、`IDEMPOTENCY_KEY_REUSED`。
 

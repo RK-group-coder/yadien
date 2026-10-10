@@ -17,3 +17,20 @@ export function dateOnly(d: Date): string {
 export const addMinutes = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
 export const addHours = (d: Date, h: number) => new Date(d.getTime() + h * 3_600_000);
 export const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+
+/** UTC offset (minutes) of a timezone at an instant, e.g. +480 for Asia/Taipei. */
+function offsetMinutes(at: Date, timeZone: string): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(at).map((x) => [x.type, x.value]),
+  );
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return Math.round((asUtc - at.getTime()) / 60_000);
+}
+
+/** Instant of a local wall-clock time ('YYYY-MM-DD' + 'HH:mm') in a timezone. */
+export function zonedInstant(date: string, time: string, timeZone: string): Date {
+  const naive = new Date(`${date}T${time}:00Z`);
+  return addMinutes(naive, -offsetMinutes(naive, timeZone));
+}

@@ -5,6 +5,7 @@ import { SessionsService, CreateSessionInput } from './sessions/sessions.service
 import { CoachesService } from './coaches/coaches.service';
 import { MembersService } from './members/members.service';
 import { CatalogService } from './catalog/catalog.service';
+import { OrdersService } from './orders/orders.service';
 import { MemberAuthGuard, StaffAuthGuard } from './common/auth.guards';
 import { MemberId, StaffId, TenantId } from './common/request-context';
 import { badRequest, requireUuid } from './common/errors';
@@ -18,6 +19,7 @@ export class MemberController {
     private readonly coaches: CoachesService,
     private readonly members: MembersService,
     private readonly catalog: CatalogService,
+    private readonly orders: OrdersService,
   ) {}
 
   /** Course categories of the tenant (category tabs). */
@@ -114,6 +116,45 @@ export class MemberController {
   cancel(@TenantId() tenantId: string, @MemberId() memberId: string, @Param('id') id: string) {
     return this.bookings.cancelByMember(tenantId, memberId, requireUuid(id, 'id'));
   }
+
+  // ---------- 館內點餐（預約取餐） ----------
+
+  /** Café menu of the branch + pickup slots open now. */
+  @Get('branches/:branchId/menu')
+  menu(@TenantId() tenantId: string, @Param('branchId') branchId: string) {
+    return this.orders.menu(tenantId, requireUuid(branchId, 'branchId'));
+  }
+
+  @Get('me/orders')
+  @UseGuards(MemberAuthGuard)
+  myOrders(@TenantId() tenantId: string, @MemberId() memberId: string) {
+    return this.orders.mine(tenantId, memberId);
+  }
+
+  @Post('orders')
+  @UseGuards(MemberAuthGuard)
+  async placeOrder(
+    @TenantId() tenantId: string,
+    @MemberId() memberId: string,
+    @Body() body: any,
+    @Headers('idempotency-key') idemKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const input = OrdersService.parsePlaceInput(body, idemKey);
+    requireUuid(input.branchId, 'branchId');
+    input.items.forEach((it) => requireUuid(it.menuItemId, 'menuItemId'));
+    const r = await this.orders.place(tenantId, memberId, input);
+    res.status(r.replayed ? 200 : 201);
+    if (r.replayed) res.setHeader('Idempotent-Replayed', 'true');
+    return r.order;
+  }
+
+  @Post('orders/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(MemberAuthGuard)
+  cancelOrder(@TenantId() tenantId: string, @MemberId() memberId: string, @Param('id') id: string) {
+    return this.orders.cancelByMember(tenantId, memberId, requireUuid(id, 'id'));
+  }
 }
 
 /** Staff endpoints (no UI in this slice). */
@@ -123,6 +164,7 @@ export class AdminController {
   constructor(
     private readonly bookings: BookingService,
     private readonly sessions: SessionsService,
+    private readonly orders: OrdersService,
   ) {}
 
   @Post('sessions')
@@ -143,5 +185,25 @@ export class AdminController {
   @HttpCode(200)
   redeem(@TenantId() tenantId: string, @StaffId() staffId: string, @Param('id') id: string) {
     return this.bookings.redeem(tenantId, staffId, requireUuid(id, 'id'));
+  }
+
+  /** 櫃台：某日（預設今天）要取餐的訂單 */
+  @Get('branches/:branchId/orders')
+  counterOrders(@TenantId() tenantId: string, @Param('branchId') branchId: string, @Query('date') date?: string) {
+    return this.orders.listForCounter(tenantId, requireUuid(branchId, 'branchId'), date);
+  }
+
+  /** 製作完成 */
+  @Post('orders/:id/ready')
+  @HttpCode(200)
+  orderReady(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.orders.markReady(tenantId, requireUuid(id, 'id'));
+  }
+
+  /** 已取餐（櫃台收款） */
+  @Post('orders/:id/pick-up')
+  @HttpCode(200)
+  orderPickedUp(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.orders.markPickedUp(tenantId, requireUuid(id, 'id'));
   }
 }

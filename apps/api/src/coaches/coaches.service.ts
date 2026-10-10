@@ -48,9 +48,16 @@ export class CoachesService {
         branches: { some: { branchId, tenantId } },
         ...(categoryId ? { categories: { some: { categoryId, tenantId } } } : {}),
       },
-      select: { id: true, name: true, type: true, categories: { where: { tenantId }, select: { categoryId: true } } },
+      select: { id: true, name: true, type: true, avatarUrl: true, photoUrl: true, categories: { where: { tenantId }, select: { categoryId: true } } },
       orderBy: { name: 'asc' },
     });
-    return rows.map((c) => ({ id: c.id, name: c.name, type: c.type, categoryIds: c.categories.map((x) => x.categoryId) }));
+    return rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      avatarUrl: c.avatarUrl,
+      photoUrl: c.photoUrl,
+      categoryIds: c.categories.map((x) => x.categoryId),
+    }));
   }
 }
