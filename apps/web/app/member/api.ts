@@ -30,7 +30,16 @@ export interface SessionRow {
   bookingOpenAt: string;
 }
 
-export interface CoachRow { id: string; name: string; type: CoachType; categoryIds: string[] }
+export interface CoachRow {
+  id: string;
+  name: string;
+  type: CoachType;
+  /** square headshot; null = show the initial */
+  avatarUrl: string | null;
+  /** 2:3 full-body photo for the profile card */
+  photoUrl: string | null;
+  categoryIds: string[];
+}
 
 export interface Quota {
   source: string;
@@ -94,6 +103,34 @@ export interface BookingRow {
 
 export interface MyBookings { upcoming: BookingRow[]; history: BookingRow[] }
 
+export interface MenuItem {
+  id: string;
+  section: string;
+  name: string;
+  description: string | null;
+  price: string;
+  imageUrl: string | null;
+  /** false = sold out today */
+  available: boolean;
+}
+export interface Menu { items: MenuItem[]; pickup: { prepMinutes: number; slots: string[] } }
+
+export type FoodOrderStatus = 'PLACED' | 'READY' | 'PICKED_UP' | 'CANCELLED';
+export interface FoodOrder {
+  id: string;
+  status: FoodOrderStatus;
+  pickupAt: string;
+  pickupCode: string;
+  total: string;
+  note: string | null;
+  createdAt: string;
+  cancellable: boolean;
+  branch: { id: string; name: string };
+  items: { menuItemId: string; name: string; unitPrice: string; qty: number }[];
+}
+export interface MyOrders { upcoming: FoodOrder[]; history: FoodOrder[] }
+export interface PlaceOrder { pickupAt: string; items: { menuItemId: string; qty: number }[]; note?: string }
+
 export type PaymentChoice =
   | { paymentSource: 'MEMBERSHIP'; membershipId: string }
   | { paymentSource: 'WALLET'; walletId: string };
@@ -143,6 +180,15 @@ export function createApi(cfg: ApiConfig) {
         true,
       ),
     cancel: (bookingId: string) => req<BookingRow>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, { method: 'POST' }, true),
+    menu: () => req<Menu>(`/branches/${b}/menu`),
+    orders: () => req<MyOrders>('/me/orders', {}, true),
+    placeOrder: (order: PlaceOrder, idempotencyKey: string) =>
+      req<FoodOrder>(
+        '/orders',
+        { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ branchId: cfg.branchId, ...order }) },
+        true,
+      ),
+    cancelOrder: (orderId: string) => req<FoodOrder>(`/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' }, true),
   };
 }
 

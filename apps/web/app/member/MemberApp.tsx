@@ -12,22 +12,35 @@ import {
 } from './format';
 import { choosePayment, groupSlots, paidBadge, sessionDisabled, uuid } from './logic';
 import { load, save, THEME_KEY } from './storage';
+import { BackBtn } from './ui';
+import CafeApp from './CafeApp';
+import MemberHud from './MemberHud';
+import EntryPass from './EntryPass';
 import {
   IconArrow, IconBack, IconCalendar, IconCalendarCheck, IconCheck, IconChevron, IconClass, IconCoffee, IconClock, IconGroup, IconHeart, IconHome,
-  IconMenu, IconMic, IconPerson, IconPin, IconSearch, IconSettings, IconTicket,
+  IconMenu, IconMic, IconPerson, IconPin, IconQr, IconSearch, IconSettings, IconTicket,
 } from './icons';
 
 export interface MemberAppProps { apiUrl: string; tenantId: string; branchId: string; memberId: string }
 
-type Screen = 'home' | 'method' | 'date' | 'time' | 'coach' | 'done' | 'mine' | 'fav' | 'settings';
+type Screen = 'home' | 'method' | 'date' | 'time' | 'coach' | 'done' | 'mine' | 'fav' | 'settings' | 'cafe';
 type Mode = 'time' | 'coach';
 interface FavCoach { id: string; name: string; type: CoachType }
 interface Toast { msg: string; error: boolean; id: number }
 
-const NAV_SCREENS: Screen[] = ['home', 'coach', 'fav', 'settings'];
-const NAV_LABELS = ['首頁', '搜尋', '收藏', '設定'];
+/** Bottom nav. `key` also names the element (className `nav-item nav-<key>`). */
+const NAV_ITEMS = [
+  { key: 'home', label: '首頁', screen: 'home' },
+  { key: 'search', label: '搜尋', screen: 'coach' },
+  { key: 'cafe', label: '點餐', screen: 'cafe' },
+  { key: 'fav', label: '收藏', screen: 'fav' },
+  { key: 'settings', label: '設定', screen: 'settings' },
+] as const satisfies readonly { key: string; label: string; screen: Screen }[];
+type NavKey = (typeof NAV_ITEMS)[number]['key'];
 const HOME_TABS = ['推薦', '熱門', '我', '已收藏'];
 const SLIDE_DONE = 96;
+/** The member must type this to confirm cancelling a booking. */
+const CANCEL_PHRASE = '確定取消';
 
 export default function MemberApp(props: MemberAppProps) {
   const api = useMemo(() => createApi(props), [props.apiUrl, props.tenantId, props.branchId, props.memberId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -54,6 +67,9 @@ export default function MemberApp(props: MemberAppProps) {
   const [lastBooked, setLastBooked] = useState<{ session: SessionRow; payLabel: string } | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelTyped, setCancelTyped] = useState('');
+  const [entryPass, setEntryPass] = useState(false);
+  const [photoView, setPhotoView] = useState<{ src: string; name: string } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const idemKeys = useRef<Record<string, string>>({});
 
@@ -172,6 +188,7 @@ export default function MemberApp(props: MemberAppProps) {
   // ---------- navigation helpers ----------
   const resetSlider = () => setSlider(0);
   function go(next: Screen, hist?: Screen[]) {
+    setPhotoView(null);
     setHistory(hist ?? [...history, screen]);
     setScreen(next);
     setDir('fwd');
@@ -179,6 +196,7 @@ export default function MemberApp(props: MemberAppProps) {
     resetSlider();
   }
   function jump(next: Screen, d: 'fwd' | 'back', hist: Screen[]) {
+    setPhotoView(null);
     setHistory(hist);
     setScreen(next);
     setDir(d);
@@ -229,10 +247,10 @@ export default function MemberApp(props: MemberAppProps) {
     setMonthOffset(0);
     go('date');
   }
-  function navPick(i: number) {
-    if (i === 0) goHome();
-    else if (i === 1) startByCoach('', null, ['home']);
-    else jump(NAV_SCREENS[i], 'fwd', ['home']);
+  function navPick(key: NavKey) {
+    if (key === 'home') goHome();
+    else if (key === 'search') startByCoach('', null, ['home']);
+    else jump(NAV_ITEMS.find((n) => n.key === key)!.screen, 'fwd', ['home']);
   }
   const goMine = () => (screen === 'done' ? jump('mine', 'fwd', ['home']) : go('mine'));
 
@@ -321,7 +339,7 @@ export default function MemberApp(props: MemberAppProps) {
 
   async function doCancel() {
     const b = bookings?.upcoming.find((x) => x.id === cancelId);
-    if (!b || cancelBusy) return;
+    if (!b || cancelBusy || cancelTyped.trim() !== CANCEL_PHRASE) return;
     setCancelBusy(true);
     try {
       await api.cancel(b.id);
@@ -336,6 +354,8 @@ export default function MemberApp(props: MemberAppProps) {
       void refreshSessions();
     }
   }
+
+  useEffect(() => setCancelTyped(''), [cancelId]);
 
   // ---------- theme ----------
   function toggleDark() {
@@ -367,7 +387,7 @@ export default function MemberApp(props: MemberAppProps) {
 
   const cls = `screen${dir === 'back' ? ' back' : ''}`;
   const showNav = ['home', 'mine', 'fav', 'settings'].includes(screen);
-  const toastBottom = showNav ? 104 : screen === 'coach' ? 150 : 28;
+  const toastBottom = showNav ? 104 : screen === 'coach' ? 150 : screen === 'cafe' ? 108 : 28;
 
   return (
     <div className="app">
@@ -380,8 +400,13 @@ export default function MemberApp(props: MemberAppProps) {
       {screen === 'mine' && renderMine()}
       {screen === 'fav' && renderFav()}
       {screen === 'settings' && renderSettings()}
+      {screen === 'cafe' && <CafeApp api={api} tz={tz} branchName={branch?.name ?? ''} isDark={isDark} onExit={goHome} flash={flash} />}
       {showNav && renderNav()}
       {cancelId && renderCancelSheet()}
+      {photoView && renderPhotoView()}
+      {entryPass && (
+        <EntryPass memberName={summary?.member?.name ?? '會員'} branchName={branch?.name ?? ''} seed={`${props.tenantId}:${props.memberId}`} onClose={() => setEntryPass(false)} />
+      )}
       <div aria-live="polite" role="status" className="sr-only">{toast?.msg}</div>
       {toast && (
         <div key={toast.id} className={`toast sheet${toast.error ? ' error' : ''}`} style={{ bottom: toastBottom }} aria-hidden="true">
@@ -393,81 +418,71 @@ export default function MemberApp(props: MemberAppProps) {
 
   // ---------- home ----------
   function renderHome() {
-    const ms = summary?.memberships[0];
     const featured = homeFeatured();
     return (
-      <div key={screenKey} className={cls}>
-        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 20px 6px 24px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-            <span style={{ fontSize: 12, letterSpacing: '.28em' }} className="muted">ATHENS FITNESS</span>
-            <span className="serif" style={{ fontSize: 26, fontWeight: 700 }}>{branch?.tenantName ?? '雅典健身'}</span>
-          </div>
-          <button className="press icon-btn" aria-label="設定" onClick={() => jump('settings', 'fwd', ['home'])}>
-            <IconMenu />
-          </button>
-        </header>
+      <div key={screenKey} className={`${cls} home-screen`}>
+        <MemberHud summary={summary} tz={tz} today={today} tenantName={branch?.tenantName ?? '雅典健身'} />
 
-        <nav aria-label="分類" style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', margin: '8px 20px 0', padding: 4, borderRadius: 999, background: 'var(--card)' }}>
-          <div className="ind" style={{ position: 'absolute', top: 4, left: 4, height: 40, width: 'calc((100% - 8px) / 4)', borderRadius: 999, background: 'var(--accent)', transform: `translateX(calc(${homeTab} * 100%))` }} />
+        <nav className="home-tabs" aria-label="分類" style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', margin: '8px 20px 0', padding: 4, borderRadius: 999, background: 'var(--card)' }}>
+          <div className="ind" style={{ position: 'absolute', top: 4, left: 4, height: 34, width: 'calc((100% - 8px) / 4)', borderRadius: 999, background: 'var(--accent)', transform: `translateX(calc(${homeTab} * 100%))` }} />
           {HOME_TABS.map((label, i) => (
             <button
               key={label}
               className="press"
               aria-pressed={i === homeTab}
               onClick={() => setHomeTab(i)}
-              style={{ position: 'relative', height: 40, borderRadius: 999, fontSize: 14, fontWeight: 500, color: i === homeTab ? 'var(--onAccent)' : 'var(--muted)', transition: 'color .3s' }}
+              style={{ position: 'relative', height: 34, borderRadius: 999, fontSize: 14, fontWeight: 500, color: i === homeTab ? 'var(--onAccent)' : 'var(--muted)', transition: 'color .3s' }}
             >
               {label}
             </button>
           ))}
         </nav>
 
-        <div className="scroll stagger" style={{ flex: 1, minHeight: 0, padding: '16px 0 190px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <form
+        <div className="scroll stagger home-content" style={{ flex: 1, minHeight: 0, padding: '12px 0 110px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <form className="home-search"
             style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 20px' }}
             onSubmit={(e) => {
               e.preventDefault();
               startByCoach(homeQuery);
             }}
           >
-            <label style={{ flex: 1, height: 52, display: 'flex', alignItems: 'center', gap: 10, padding: '0 8px 0 18px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--bg)' }}>
+            <label style={{ flex: 1, height: 44, display: 'flex', alignItems: 'center', gap: 10, padding: '0 8px 0 18px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--bg)' }}>
               <IconSearch size={20} style={{ color: 'var(--muted)', flex: '0 0 auto' }} />
               <span className="sr-only">搜尋課程或教練</span>
               <input type="search" enterKeyHint="search" placeholder="搜尋課程或教練" value={homeQuery} onChange={(e) => setHomeQuery(e.target.value)} style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', fontSize: 15 }} />
               <span aria-hidden="true" style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)' }}><IconMic /></span>
             </label>
-            <button type="button" className="press" onClick={() => go('fav')} aria-label="我的收藏" style={{ width: 52, height: 52, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--soft)', color: 'var(--accentDeep)', flex: '0 0 auto' }}>
-              <IconHeart />
+            <button type="button" className="press entry-pass-btn" onClick={() => setEntryPass(true)} aria-label="入場 QR Code" style={{ width: 44, height: 44, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--accent)', color: 'var(--onAccent)', flex: '0 0 auto', boxShadow: '0 6px 14px var(--navShadow)' }}>
+              <IconQr />
             </button>
           </form>
 
-          {renderMembershipCard(ms)}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="featured-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '0 24px' }}>
-              <h2 className="serif" style={{ fontSize: 19, fontWeight: 700 }}>{featured.title}</h2>
+              <h2 className="serif" style={{ fontSize: 17, fontWeight: 700 }}>{featured.title}</h2>
               {featured.items.length > 1 && <span className="muted" style={{ fontSize: 13 }}>左右滑動</span>}
             </div>
             {sessions === null ? (
               <div style={{ display: 'flex', gap: 10, padding: '0 20px' }}>
-                {[220, 160, 130].map((w) => <div key={w} className="skeleton" style={{ flex: `0 0 ${w}px`, height: 168, borderRadius: 24 }} />)}
+                {[220, 160, 130].map((w) => <div key={w} className="skeleton" style={{ flex: `0 0 ${w}px`, height: 112, borderRadius: 22 }} />)}
               </div>
             ) : featured.items.length === 0 ? (
               <div style={{ margin: '0 20px', padding: '22px 20px', borderRadius: 24, background: 'var(--card)', fontSize: 14, lineHeight: 1.6 }} className="muted">
                 {featured.empty}
               </div>
             ) : (
-              <div className="hscroll" style={{ display: 'flex', gap: 10, padding: '0 20px' }}>
+              <div className="hscroll featured-carousel" style={{ display: 'flex', gap: 10, padding: '0 20px' }}>
                 {featured.items.map((it, i) => {
                   const tone = i % 3;
                   const bg = tone === 0 ? 'var(--hero)' : tone === 1 ? 'var(--accent)' : 'var(--soft)';
                   const fg = tone === 0 ? 'var(--onHero)' : tone === 1 ? 'var(--onAccent)' : 'var(--text)';
                   return (
-                    <button key={it.key} className="press snap" onClick={it.onClick} style={{ flex: `0 0 ${i === 0 ? 220 : i === 1 ? 160 : 140}px`, height: 168, borderRadius: 24, background: bg, color: fg, position: 'relative', overflow: 'hidden', textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: 16 }}>
+                    <button key={it.key} className="press snap featured-card" onClick={it.onClick} style={{ flex: `0 0 ${i === 0 ? 220 : i === 1 ? 160 : 140}px`, height: 112, borderRadius: 22, background: bg, color: fg, position: 'relative', overflow: 'hidden', textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '12px 14px' }}>
                       <span className="breathe" aria-hidden="true" style={{ position: 'absolute', right: -24, top: -24, width: 120, height: 120, borderRadius: '50%', border: `1px solid ${tone === 2 ? 'var(--line)' : 'var(--ringSoft)'}` }} />
                       <span aria-hidden="true" style={{ position: 'absolute', right: 14, top: 14, fontSize: 12, letterSpacing: '.14em', opacity: 0.7, maxWidth: '70%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.en}</span>
                       {it.badge && <span style={{ position: 'absolute', left: 14, top: 12, fontSize: 11, padding: '4px 10px', borderRadius: 999, background: 'rgba(247,244,237,.18)' }}>{it.badge}</span>}
-                      <span className="serif" style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.3 }}>{it.name}</span>
+                      <span className="serif" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>{it.name}</span>
                       <span style={{ fontSize: 12, opacity: 0.85, marginTop: 4 }}>{it.meta}</span>
                     </button>
                   );
@@ -476,12 +491,13 @@ export default function MemberApp(props: MemberAppProps) {
             )}
           </div>
 
-          <div style={{ height: 1, background: 'var(--line)', margin: '0 24px', opacity: 0.6 }} />
+          <div className="home-divider" style={{ height: 1, background: 'var(--line)', margin: '0 24px', opacity: 0.6 }} />
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '0 20px' }}>
-            <EntryRow radius="28px 28px 8px 8px" icon={<IconPerson />} title="立即預約" sub="依教練或依時間挑選課程" onClick={() => go('method')} />
-            <EntryRow radius="8px" icon={<IconGroup />} title="團課預約" sub="從日期與時段找團課" onClick={startByTime} />
+          <div className="home-entry-list" style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '0 20px' }}>
+            <EntryRow name="entry-book-now" radius="28px 28px 8px 8px" icon={<IconPerson />} title="立即預約" sub="依教練或依時間挑選課程" onClick={() => go('method')} />
+            <EntryRow name="entry-group-class" radius="8px" icon={<IconGroup />} title="團課預約" sub="從日期與時段找團課" onClick={startByTime} />
             <EntryRow
+              name="entry-my-bookings"
               radius="8px 8px 28px 28px"
               icon={<IconCalendarCheck size={22} />}
               title="我的預約"
@@ -492,9 +508,6 @@ export default function MemberApp(props: MemberAppProps) {
           </div>
         </div>
 
-        <button className="press" onClick={() => flash('館內點餐將在第二階段開放')} aria-label="館內點餐" style={{ position: 'absolute', left: 20, bottom: 104, width: 64, height: 64, borderRadius: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--accent)', color: 'var(--onAccent)', boxShadow: '0 10px 24px var(--shadow)', zIndex: 5 }}>
-          <IconCoffee />
-        </button>
       </div>
     );
   }
@@ -549,62 +562,17 @@ export default function MemberApp(props: MemberAppProps) {
     return `${monthOf(d)}/${dayOf(d)}`;
   }
 
-  function renderMembershipCard(ms: Summary['memberships'][number] | undefined) {
-    if (!summary) return <div className="skeleton" style={{ margin: '0 20px', height: 152, borderRadius: 28 }} aria-label="讀取會員方案中" />;
-    const wallets = summary.wallets;
-    return (
-      <section aria-label="我的方案" style={{ margin: '0 20px', padding: '20px 22px', borderRadius: 28, background: 'var(--hero)', color: 'var(--onHero)', position: 'relative', overflow: 'hidden' }}>
-        <div className="shimmer" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />
-        <div style={{ position: 'relative', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-            <span style={{ fontSize: 12, letterSpacing: '.2em', opacity: 0.75 }}>MEMBERSHIP{summary.member ? ` · ${summary.member.name}` : ''}</span>
-            <span className="serif" style={{ fontSize: 20, fontWeight: 700 }}>
-              {ms ? `${ms.planName}${ms.contractMonths ? '' : ''}` : wallets.length ? '點數會員' : '尚無有效方案'}
-            </span>
-          </div>
-          {ms && <span style={{ fontSize: 12, padding: '6px 12px', borderRadius: 999, background: 'rgba(247,244,237,.16)', whiteSpace: 'nowrap' }}>{paidBadge(ms.paidThrough, today)}</span>}
-        </div>
-        {ms && ms.quotas.length > 0 && (
-          <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, marginTop: 18 }}>
-            {ms.quotas.slice(0, 2).map((q) => (
-              <div key={q.source + q.categoryId} style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <span style={{ fontSize: 12, opacity: 0.75 }}>{q.source === 'base' ? q.category.name : q.label} · 本月剩餘</span>
-                {q.perMonth === null ? (
-                  <span className="serif" style={{ fontSize: 30, fontWeight: 700 }}>不限<span style={{ fontSize: 15, opacity: 0.7 }}> 堂數</span></span>
-                ) : (
-                  <span className="serif" style={{ fontSize: 30, fontWeight: 700 }}>{q.remaining}<span style={{ fontSize: 15, opacity: 0.7 }}> / {q.perMonth} 堂</span></span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        {!ms && wallets.length === 0 && (
-          <p style={{ position: 'relative', margin: '12px 0 0', fontSize: 14, opacity: 0.85, lineHeight: 1.6 }}>目前沒有月費方案或點數，請洽櫃台購買。</p>
-        )}
-        {wallets.length > 0 && (
-          <div style={{ position: 'relative', marginTop: ms ? 14 : 18, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {wallets.map((w) => (
-              <span key={w.id} style={{ fontSize: 12, padding: '5px 10px', borderRadius: 999, border: '1px solid rgba(247,244,237,.35)' }}>
-                {w.name} {w.balance} 點 · 至 {fmtDateShortOf(w.expiresAt)}
-              </span>
-            ))}
-          </div>
-        )}
-      </section>
-    );
-  }
-
   // ---------- method ----------
   function renderMethod() {
     return (
-      <div key={screenKey} className={cls} style={{ padding: '0 20px' }}>
+      <div key={screenKey} className={`${cls} method-screen`} style={{ padding: '0 20px' }}>
         <div className="topbar"><BackBtn onClick={back} /></div>
         <div className="stagger" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '24px 4px 0' }}>
           <span className="muted" style={{ fontSize: 13, letterSpacing: '.24em' }}>STEP 1</span>
           <h1 className="serif" style={{ fontSize: 32, fontWeight: 700, lineHeight: 1.3 }}>你想怎麼預約？</h1>
           <p className="muted" style={{ margin: '0 0 18px', fontSize: 15, lineHeight: 1.6 }}>已經有喜歡的教練就從教練開始，只想排進行程就從時間開始。</p>
-          <MethodCard radius="28px 28px 8px 8px" icon={<IconPerson size={26} />} title="依據教練" sub="先選教練，再挑他有排班的時段" onClick={() => startByCoach()} />
-          <MethodCard radius="8px 8px 28px 28px" icon={<IconClock size={26} />} title="依據時間" sub="先選日期與時段，只顯示有空的教練" onClick={startByTime} />
+          <MethodCard name="method-by-coach" radius="28px 28px 8px 8px" icon={<IconPerson size={26} />} title="依據教練" sub="先選教練，再挑他有排班的時段" onClick={() => startByCoach()} />
+          <MethodCard name="method-by-time" radius="8px 8px 28px 28px" icon={<IconClock size={26} />} title="依據時間" sub="先選日期與時段，只顯示有空的教練" onClick={startByTime} />
         </div>
       </div>
     );
@@ -654,7 +622,7 @@ export default function MemberApp(props: MemberAppProps) {
     }
     const coachName = mode === 'coach' && selCoach ? selCoach.name : null;
     return (
-      <div key={screenKey} className={cls} style={{ padding: '0 20px 28px' }}>
+      <div key={screenKey} className={`${cls} date-screen`} style={{ padding: '0 20px 28px' }}>
         <div className="topbar">
           <BackBtn onClick={back} />
           <span className="muted" style={{ fontSize: 13 }}>{mode === 'coach' ? coachName ?? '' : 'STEP 2 / 4'}</span>
@@ -664,7 +632,7 @@ export default function MemberApp(props: MemberAppProps) {
           <p className="muted" style={{ margin: '0 0 8px', fontSize: 14 }}>
             開放預約今天起 {branch?.bookingOpenDays ?? 7} 天內的課程{coachName ? `，只顯示${coachName}有課的日期` : ''}
           </p>
-          <div style={{ padding: '18px 16px 14px', borderRadius: 28, background: 'var(--card)' }}>
+          <div className="date-calendar" style={{ padding: '18px 16px 14px', borderRadius: 28, background: 'var(--card)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 6px 12px' }}>
               <span className="serif" style={{ fontSize: 18, fontWeight: 700 }}>{first.slice(0, 4)} 年 {monthOf(first)} 月</span>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -697,12 +665,12 @@ export default function MemberApp(props: MemberAppProps) {
     const selSlot = groups.flatMap((g) => g.slots).find((s) => s.time === slot);
     const canNext = !!selSlot && !selSlot.full && !selSlot.notOpen && !selSlot.booked;
     return (
-      <div key={screenKey} className={cls} style={{ padding: '0 20px 28px' }}>
+      <div key={screenKey} className={`${cls} time-screen`} style={{ padding: '0 20px 28px' }}>
         <div className="topbar">
           <BackBtn onClick={back} />
           <span className="muted" style={{ fontSize: 13 }}>{mode === 'coach' ? selCoach?.name ?? '' : 'STEP 3 / 4'}</span>
         </div>
-        <div className="scroll stagger" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '8px 4px 16px' }}>
+        <div className="scroll stagger time-slot-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '8px 4px 16px' }}>
           <span style={{ fontSize: 14, color: 'var(--accentDeep)', fontWeight: 500 }}>{date ? fmtDate(date) : ''}</span>
           <h1 className="serif" style={{ margin: '0 0 8px', fontSize: 30, fontWeight: 700, lineHeight: 1.3 }}>想要運動的時段</h1>
           {(state === undefined || state === 'loading') && (
@@ -776,7 +744,8 @@ export default function MemberApp(props: MemberAppProps) {
   // ---------- coach / confirm ----------
   function renderCoach() {
     const catTabs = [{ id: 'all', name: '全部' }, ...categories];
-    const coachTags = selCoach ? (coachById(selCoach.id)?.categoryIds ?? []).map(catName).filter(Boolean) : [];
+    const selPhotos = selCoach ? coachById(selCoach.id) : undefined;
+    const coachTags = (selPhotos?.categoryIds ?? []).map(catName).filter(Boolean);
     const dayLoading = hasTime && !daySessions;
     const whenLabel = hasTime && date ? `${fmtDate(date)} ${slot}` : '尚未選擇時段';
     const cards = hasTime
@@ -790,7 +759,7 @@ export default function MemberApp(props: MemberAppProps) {
           ? '先選擇時段'
           : selDisabledReason ?? (slider > 8 ? '' : '滑動確定預約 ›');
     return (
-      <div key={screenKey} className={cls}>
+      <div key={screenKey} className={`${cls} coach-screen`}>
         <div className="topbar" style={{ padding: '0 20px' }}>
           <BackBtn onClick={back} />
           <span className="serif" style={{ fontSize: 18, fontWeight: 700 }}>{hasTime ? '確認預約' : '選擇教練'}</span>
@@ -798,13 +767,13 @@ export default function MemberApp(props: MemberAppProps) {
             <IconHeart filled={isFav(selCoach?.id)} />
           </button>
         </div>
-        <div className="scroll" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 14, padding: '0 0 20px' }}>
-          <label style={{ margin: '0 20px', minHeight: 50, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', borderRadius: 999, background: 'var(--card)' }}>
+        <div className="scroll coach-content" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '0 0 16px' }}>
+          <label className="coach-search" style={{ margin: '0 20px', minHeight: 46, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', borderRadius: 999, background: 'var(--card)' }}>
             <IconSearch size={20} style={{ color: 'var(--muted)', flex: '0 0 auto' }} />
             <span className="sr-only">輸入教練名稱</span>
-            <input type="search" placeholder={hasTime ? '輸入教練或課程名稱' : '輸入教練名稱'} value={query} onChange={(e) => setQuery(e.target.value)} style={{ flex: 1, minWidth: 0, height: 48, border: 0, background: 'transparent', outline: 'none', fontSize: 15 }} />
+            <input type="search" placeholder={hasTime ? '輸入教練或課程名稱' : '輸入教練名稱'} value={query} onChange={(e) => setQuery(e.target.value)} style={{ flex: 1, minWidth: 0, height: 44, border: 0, background: 'transparent', outline: 'none', fontSize: 15 }} />
           </label>
-          <div className="hscroll" role="tablist" aria-label="訓練類型" style={{ display: 'flex', gap: 8, padding: '0 20px', flex: '0 0 auto' }}>
+          <div className="hscroll coach-category-tabs" role="tablist" aria-label="訓練類型" style={{ display: 'flex', gap: 8, padding: '0 20px', flex: '0 0 auto' }}>
             {catTabs.map((t) => (
               <button key={t.id} role="tab" aria-selected={cat === t.id} className={`press chip${cat === t.id ? ' chip-on' : ''}`} onClick={() => setCat(t.id)}>
                 {t.name}
@@ -813,51 +782,63 @@ export default function MemberApp(props: MemberAppProps) {
           </div>
 
           {dayLoading ? (
-            <div className="skeleton" style={{ margin: '0 20px', height: 300, borderRadius: 28 }} aria-label="讀取中" />
+            <div className="skeleton" style={{ margin: '0 20px', height: 188, borderRadius: 28 }} aria-label="讀取中" />
           ) : selCoach ? (
-            <div className="stagger" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <section aria-label="教練介紹" style={{ margin: '0 20px', minHeight: 260, borderRadius: 28, background: 'var(--hero)', color: 'var(--onHero)', position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: 24 }}>
-                <span className="serif breathe" aria-hidden="true" style={{ position: 'absolute', right: -10, top: -40, fontSize: 220, fontWeight: 700, lineHeight: 1, opacity: 0.12 }}>{selCoach.name.charAt(0)}</span>
-                <span aria-hidden="true" style={{ position: 'absolute', left: 24, top: 22, fontSize: 12, padding: '6px 12px', borderRadius: 999, background: 'rgba(247,244,237,.16)' }}>{coachTypeLabel(selCoach.type)}</span>
-                <span className="serif" style={{ position: 'relative', fontSize: 30, fontWeight: 700 }}>{selCoach.name}</span>
-                <span style={{ position: 'relative', fontSize: 15, lineHeight: 1.6, opacity: 0.85, marginTop: 6 }}>
-                  {selSession
-                    ? `${selSession.course} · ${selSession.minutes} 分鐘 · ${selSession.room.name}${selSession.room.tier === 'VIP' ? '（VIP）' : ''}`
-                    : coachTags.length
-                      ? `可帶 ${coachTags.join('、')} 課程。選個時段，看看${selCoach.name}的課。`
-                      : `選個時段，看看${selCoach.name}的課。`}
-                </span>
-                {coachTags.length > 0 && (
-                  <div style={{ position: 'relative', display: 'flex', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
-                    {coachTags.map((tag) => <span key={tag} style={{ fontSize: 12, padding: '5px 10px', borderRadius: 999, border: '1px solid rgba(247,244,237,.35)' }}>{tag}</span>)}
-                  </div>
+            <div className="stagger" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <section aria-label="教練介紹" className="coach-hero">
+                <Photo
+                  key={selCoach.id}
+                  src={selPhotos?.photoUrl}
+                  alt=""
+                  className="coach-hero-photo"
+                  fallback={<span className="serif breathe" aria-hidden="true" style={{ position: 'absolute', right: -6, top: -34, fontSize: 180, fontWeight: 700, lineHeight: 1, opacity: 0.12 }}>{selCoach.name.charAt(0)}</span>}
+                />
+                {selPhotos?.photoUrl && <span className="coach-hero-fade" aria-hidden="true" />}
+                {selPhotos?.photoUrl && (
+                  <button className="press coach-hero-zoom" onClick={() => setPhotoView({ src: selPhotos.photoUrl!, name: selCoach.name })} aria-label={`查看${selCoach.name}的形象照`} />
                 )}
+                <div className="coach-hero-text">
+                  <span style={{ alignSelf: 'flex-start', fontSize: 12, padding: '5px 11px', borderRadius: 999, background: 'rgba(247,244,237,.16)' }}>{coachTypeLabel(selCoach.type)}</span>
+                  <span className="serif" style={{ fontSize: 24, fontWeight: 700, marginTop: 'auto', paddingTop: 12 }}>{selCoach.name}</span>
+                  <span className="clamp2" style={{ fontSize: 13, lineHeight: 1.55, opacity: 0.85 }}>
+                    {selSession
+                      ? `${selSession.course} · ${selSession.minutes} 分鐘 · ${selSession.room.name}${selSession.room.tier === 'VIP' ? '（VIP）' : ''}`
+                      : `選個時段，看看${selCoach.name}的課。`}
+                  </span>
+                  {coachTags.length > 0 && (
+                    <div style={{ display: 'flex', gap: 5, marginTop: 10, flexWrap: 'wrap' }}>
+                      {coachTags.map((tag) => <span key={tag} style={{ fontSize: 11, padding: '4px 9px', borderRadius: 999, border: '1px solid rgba(247,244,237,.35)' }}>{tag}</span>)}
+                    </div>
+                  )}
+                </div>
               </section>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span className="muted" style={{ padding: '0 24px', fontSize: 13 }}>{hasTime ? '此時段有開課、還能預約的教練' : '所有教練'}</span>
-                <div className="hscroll" style={{ display: 'flex', gap: 10, padding: '0 20px' }}>
-                  {cards.map((c) => (
-                    <button
-                      key={c.key}
-                      className="press snap"
-                      aria-pressed={c.on}
-                      disabled={c.disabled}
-                      onClick={() => (hasTime ? setSessionId(c.id) : setCoachId(c.id))}
-                      style={{ flex: '0 0 132px', height: 150, borderRadius: 22, padding: 14, textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: c.on ? 'var(--accent)' : 'var(--card)', color: c.on ? 'var(--onAccent)' : 'var(--text)', boxShadow: c.on ? '0 10px 22px var(--navShadow)' : 'none', opacity: c.disabled && !c.on ? 0.45 : 1 }}
-                    >
-                      <span className="serif" style={{ width: 44, height: 44, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 700, background: c.on ? 'var(--onAccent)' : 'var(--soft)', color: c.on ? 'var(--accent)' : 'var(--accentDeep)' }}>{c.coach.name.charAt(0)}</span>
-                      <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                        <span style={{ fontSize: 15, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.coach.name}</span>
-                        <span style={{ fontSize: 12, opacity: 0.8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.sub}</span>
-                        {c.note && <span style={{ fontSize: 11, opacity: 0.75 }}>{c.note}</span>}
-                      </span>
-                    </button>
-                  ))}
+                <div className="hscroll coach-picker" style={{ display: 'flex', gap: 8, padding: '0 20px' }}>
+                  {cards.map((c) => {
+                    const meta = [c.sub, c.note].filter(Boolean).join(' · ');
+                    return (
+                      <button
+                        key={c.key}
+                        className="press snap coach-chip"
+                        aria-pressed={c.on}
+                        disabled={c.disabled}
+                        onClick={() => (hasTime ? setSessionId(c.id) : setCoachId(c.id))}
+                        style={{ flex: '0 0 auto', maxWidth: 200, height: 60, borderRadius: 999, padding: '0 16px 0 6px', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 10, background: c.on ? 'var(--accent)' : 'var(--card)', color: c.on ? 'var(--onAccent)' : 'var(--text)', boxShadow: c.on ? '0 8px 18px var(--navShadow)' : 'none', opacity: c.disabled && !c.on ? 0.45 : 1 }}
+                      >
+                        <CoachAvatar name={c.coach.name} src={coachById(c.coach.id)?.avatarUrl} size={48} on={c.on} />
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+                          <span style={{ fontSize: 14, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.coach.name}</span>
+                          <span style={{ fontSize: 12, opacity: 0.8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div style={{ margin: '0 20px', borderRadius: 24, background: 'var(--card)', display: 'flex', flexDirection: 'column' }}>
+              <div className="booking-info" style={{ margin: '0 20px', borderRadius: 24, background: 'var(--card)', display: 'flex', flexDirection: 'column' }}>
                 <InfoRow icon={<IconClock size={20} />} label="時間" value={whenLabel} action={<button className="press" onClick={pickTimeForCoach} style={{ fontSize: 14, fontWeight: 500, color: 'var(--accentDeep)', padding: '8px 12px', borderRadius: 999, background: 'var(--soft)', whiteSpace: 'nowrap' }}>{hasTime ? '換時段' : '選時段'}</button>} />
                 {selSession && <InfoRow icon={<IconClass />} label="課程" value={`${selSession.course} · ${selSession.category.name}`} sub={`${selSession.minutes} 分鐘 · ${selSession.room.name} · 剩 ${selSession.seatsLeft} / ${selSession.capacity} 位`} />}
                 <InfoRow icon={<IconPin />} label="場館" value={branch?.name ?? ''} />
@@ -876,7 +857,7 @@ export default function MemberApp(props: MemberAppProps) {
         </div>
 
         <div style={{ padding: '12px 20px 26px', background: 'var(--bg)', borderTop: '1px solid var(--lineSoft)', display: 'flex', flexDirection: 'column', gap: 8, flex: '0 0 auto' }}>
-          <label className="slide-wrap" style={{ ['--v' as string]: slider } as CSSProperties}>
+          <label className="slide-wrap booking-slider" style={{ ['--v' as string]: slider } as CSSProperties}>
             <span className="sr-only">滑動確定預約</span>
             <input
               className="slide"
@@ -916,7 +897,7 @@ export default function MemberApp(props: MemberAppProps) {
       quotaNote = plan.pay ? plan.label.replace(/^.* · /, '') : plan.reason ?? '';
     }
     return (
-      <div key={screenKey} className="screen" style={{ alignItems: 'center', justifyContent: 'center', padding: '0 28px', gap: 14, textAlign: 'center' }}>
+      <div key={screenKey} className="screen booking-done-screen" style={{ alignItems: 'center', justifyContent: 'center', padding: '0 28px', gap: 14, textAlign: 'center' }}>
         <div className="check-ring" style={{ width: 108, height: 108, borderRadius: '50%', background: 'var(--accent)', color: 'var(--onAccent)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 0 14px var(--soft)' }}>
           <IconCheck />
         </div>
@@ -947,17 +928,17 @@ export default function MemberApp(props: MemberAppProps) {
     const statusLabel = (b: BookingRow) =>
       b.status === 'CANCELLED' ? (b.cancelReason === 'SESSION_CANCELLED' ? '停課已退還' : '已取消') : b.status === 'REDEEMED' ? '已上課' : '已結束';
     return (
-      <div key={screenKey} className={cls}>
+      <div key={screenKey} className={`${cls} my-bookings-screen`}>
         <div className="topbar" style={{ justifyContent: 'flex-start', gap: 12, padding: '0 20px' }}>
           <BackBtn onClick={back} />
           <h1 className="serif" style={{ fontSize: 22, fontWeight: 700 }}>我的預約</h1>
         </div>
-        <div className="scroll stagger" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 20px 110px' }}>
+        <div className="scroll stagger my-bookings-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 20px 110px' }}>
           {bookings === null && [0, 1].map((i) => <div key={i} className="skeleton" style={{ height: 136, borderRadius: 24 }} />)}
           {up.map((b) => {
             const d = localDateOf(b.session.startAt, tz);
             return (
-              <div key={b.id} style={{ padding: '18px 18px 16px', borderRadius: 24, background: 'var(--card)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div key={b.id} className="booking-card" style={{ padding: '18px 18px 16px', borderRadius: 24, background: 'var(--card)', display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <span style={{ width: 56, height: 60, borderRadius: 16, background: 'var(--soft)', color: 'var(--accentDeep)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
                     <span style={{ fontSize: 11 }}>{monthOf(d)} 月</span>
@@ -994,7 +975,7 @@ export default function MemberApp(props: MemberAppProps) {
                 const d = localDateOf(b.session.startAt, tz);
                 const r = hist.length === 1 ? '24px' : i === 0 ? '24px 24px 8px 8px' : i === hist.length - 1 ? '8px 8px 24px 24px' : '8px';
                 return (
-                  <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', borderRadius: r, background: 'var(--card)' }}>
+                  <div key={b.id} className="booking-history-row" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', borderRadius: r, background: 'var(--card)' }}>
                     <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                       <span style={{ fontSize: 15, fontWeight: 500 }}>{monthOf(d)}/{dayOf(d)} {localTimeOf(b.session.startAt, tz)} · {b.session.course}</span>
                       <span className="muted" style={{ fontSize: 12 }}>{b.session.coach.name} · {b.session.branch.name}</span>
@@ -1013,7 +994,7 @@ export default function MemberApp(props: MemberAppProps) {
   // ---------- favourites ----------
   function renderFav() {
     return (
-      <div key={screenKey} className={cls}>
+      <div key={screenKey} className={`${cls} fav-screen`}>
         <div className="topbar" style={{ padding: '0 24px' }}><h1 className="serif" style={{ fontSize: 24, fontWeight: 700 }}>收藏的教練</h1></div>
         <div className="scroll stagger" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 20px 110px' }}>
           {favs.map((f, i) => {
@@ -1021,8 +1002,8 @@ export default function MemberApp(props: MemberAppProps) {
             const r = n === 1 ? '28px' : i === 0 ? '28px 28px 8px 8px' : i === n - 1 ? '8px 8px 28px 28px' : '8px';
             const still = coachById(f.id);
             return (
-              <button key={f.id} className="press list-row" style={{ borderRadius: r }} onClick={() => startByCoach('', f.id)}>
-                <span className="serif avatar" style={{ fontSize: 19, fontWeight: 700 }}>{f.name.charAt(0)}</span>
+              <button key={f.id} className="press list-row fav-coach-row" style={{ borderRadius: r }} onClick={() => startByCoach('', f.id)}>
+                <CoachAvatar name={f.name} src={still?.avatarUrl} />
                 <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span style={{ fontSize: 16, fontWeight: 500 }}>{f.name}</span>
                   <span className="muted" style={{ fontSize: 13 }}>{coachTypeLabel(f.type)}{coaches.length && !still ? ' · 目前不在此分館' : ''}</span>
@@ -1110,9 +1091,9 @@ export default function MemberApp(props: MemberAppProps) {
       </div>,
     );
     return (
-      <div key={screenKey} className={cls}>
+      <div key={screenKey} className={`${cls} settings-screen`}>
         <div className="topbar" style={{ padding: '0 24px' }}><h1 className="serif" style={{ fontSize: 24, fontWeight: 700 }}>設定</h1></div>
-        <div className="scroll stagger" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 20px 110px' }}>
+        <div className="scroll stagger settings-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 20px 110px' }}>
           {rows.map((r, i) => (
             <div key={i} style={{ borderRadius: rows.length === 1 ? 28 : i === 0 ? '28px 28px 8px 8px' : i === rows.length - 1 ? '8px 8px 28px 28px' : 8, overflow: 'hidden' }}>{r}</div>
           ))}
@@ -1123,21 +1104,21 @@ export default function MemberApp(props: MemberAppProps) {
 
   // ---------- chrome ----------
   function renderNav() {
-    const active = NAV_SCREENS.indexOf(screen);
-    const icons = [
-      (on: boolean) => <IconHome filled={on} />,
-      () => <IconSearch />,
-      (on: boolean) => <IconHeart filled={on} />,
-      () => <IconSettings />,
-    ];
+    const icons: Record<NavKey, (on: boolean) => ReactNode> = {
+      home: (on) => <IconHome filled={on} />,
+      search: () => <IconSearch />,
+      cafe: () => <IconCoffee size={22} />,
+      fav: (on) => <IconHeart filled={on} />,
+      settings: () => <IconSettings />,
+    };
     return (
-      <nav aria-label="主選單" style={{ position: 'absolute', left: 12, right: 12, bottom: 14, height: 76, borderRadius: 28, background: 'var(--nav)', boxShadow: '0 10px 30px var(--navShadow)', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', alignItems: 'center', zIndex: 10 }}>
-        {NAV_LABELS.map((label, i) => {
-          const on = i === active;
+      <nav aria-label="主選單" className="bottom-nav" style={{ position: 'absolute', left: 12, right: 12, bottom: 14, height: 76, borderRadius: 28, background: 'var(--nav)', boxShadow: '0 10px 30px var(--navShadow)', display: 'grid', gridTemplateColumns: `repeat(${NAV_ITEMS.length}, minmax(0, 1fr))`, alignItems: 'center', zIndex: 10 }}>
+        {NAV_ITEMS.map(({ key, label, screen: target }) => {
+          const on = screen === target;
           return (
-            <button key={label} className="press" onClick={() => navPick(i)} aria-current={on ? 'page' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, height: 64, justifyContent: 'center' }}>
-              <span className="ind" style={{ width: on ? 64 : 40, height: 32, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--soft)' : 'transparent', color: on ? 'var(--accentDeep)' : 'var(--muted)' }}>
-                {icons[i](on)}
+            <button key={key} className={`press nav-item nav-${key}`} onClick={() => navPick(key)} aria-current={on ? 'page' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, height: 64, justifyContent: 'center' }}>
+              <span className="ind" style={{ width: on ? 56 : 40, height: 32, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--soft)' : 'transparent', color: on ? 'var(--accentDeep)' : 'var(--muted)' }}>
+                {icons[key](on)}
               </span>
               <span style={{ fontSize: 12, fontWeight: on ? 700 : 500, color: on ? 'var(--text)' : 'var(--muted)' }}>{label}</span>
             </button>
@@ -1147,23 +1128,62 @@ export default function MemberApp(props: MemberAppProps) {
     );
   }
 
+  function renderPhotoView() {
+    if (!photoView) return null;
+    return (
+      <div className="sheet-bg photo-bg" onClick={() => setPhotoView(null)} onKeyDown={(e) => e.key === 'Escape' && setPhotoView(null)}>
+        <figure className="sheet" role="dialog" aria-modal="true" aria-label={`${photoView.name}的形象照`} style={{ margin: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+          <img src={photoView.src} alt={`${photoView.name}的形象照`} style={{ display: 'block', maxWidth: '100%', maxHeight: 'calc(100dvh - 150px)', borderRadius: 28, boxShadow: '0 18px 40px rgba(0,0,0,.35)' }} />
+          <figcaption style={{ display: 'flex', alignItems: 'center', gap: 12, color: '#F7F4ED' }}>
+            <span className="serif" style={{ fontSize: 20, fontWeight: 700 }}>{photoView.name}</span>
+            <button className="press" autoFocus onClick={() => setPhotoView(null)} style={{ height: 40, padding: '0 18px', borderRadius: 999, background: 'rgba(247,244,237,.18)', fontSize: 14 }}>關閉</button>
+          </figcaption>
+        </figure>
+      </div>
+    );
+  }
+
   function renderCancelSheet() {
     const b = bookings?.upcoming.find((x) => x.id === cancelId);
     if (!b) return null;
     const d = localDateOf(b.session.startAt, tz);
+    const cancelOk = cancelTyped.trim() === CANCEL_PHRASE;
     return (
-      <div className="sheet-bg" onClick={(e) => e.target === e.currentTarget && !cancelBusy && setCancelId(null)}>
+      <div className="sheet-bg cancel-booking-sheet" onClick={(e) => e.target === e.currentTarget && !cancelBusy && setCancelId(null)}>
         <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="cancel-title" style={{ width: '100%', padding: '26px 22px 30px', borderRadius: '28px 28px 0 0', background: 'var(--bg)', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <span id="cancel-title" className="serif" style={{ fontSize: 22, fontWeight: 700 }}>確定要取消這堂課？</span>
           <span className="muted" style={{ fontSize: 14, lineHeight: 1.6 }}>
             {fmtDate(d)} {localTimeOf(b.session.startAt, tz)} · {b.session.coach.name} · {b.session.course}。取消後名額會釋出，{b.paymentSource === 'WALLET' ? '點數' : '堂數'}會退回你的{b.paymentSource === 'WALLET' ? '帳戶' : '方案'}。
           </span>
-          <div style={{ display: 'flex', gap: 3, marginTop: 10 }}>
-            <button className="press" autoFocus onClick={() => setCancelId(null)} disabled={cancelBusy} style={{ flex: 1, height: 56, borderRadius: '999px 8px 8px 999px', background: 'var(--soft)', color: 'var(--accentDeep)', fontWeight: 500 }}>保留</button>
-            <button className="press" onClick={() => void doCancel()} disabled={cancelBusy} style={{ flex: 1, height: 56, borderRadius: '8px 999px 999px 8px', background: 'var(--danger)', color: isDark ? '#40250F' : '#FFFFFF', fontWeight: 500 }}>
-              {cancelBusy ? '取消中…' : '確定取消'}
-            </button>
-          </div>
+          <form
+            className="cancel-confirm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void doCancel();
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 6 }}
+          >
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 14 }}>請輸入「<b>{CANCEL_PHRASE}</b>」以取消預約</span>
+              <input
+                className="cancel-confirm-input"
+                autoFocus
+                autoComplete="off"
+                enterKeyHint="done"
+                placeholder={CANCEL_PHRASE}
+                value={cancelTyped}
+                onChange={(e) => setCancelTyped(e.target.value)}
+                disabled={cancelBusy}
+                style={{ height: 50, padding: '0 18px', borderRadius: 999, border: `1px solid ${cancelOk ? 'var(--danger)' : 'var(--line)'}`, background: 'var(--card)', outline: 'none', fontSize: 16 }}
+              />
+            </label>
+            <div style={{ display: 'flex', gap: 3, marginTop: 4 }}>
+              <button type="button" className="press" onClick={() => setCancelId(null)} disabled={cancelBusy} style={{ flex: 1, height: 56, borderRadius: '999px 8px 8px 999px', background: 'var(--soft)', color: 'var(--accentDeep)', fontWeight: 500 }}>保留</button>
+              <button type="submit" className="press" disabled={cancelBusy || !cancelOk} style={{ flex: 1, height: 56, borderRadius: '8px 999px 999px 8px', background: 'var(--danger)', color: isDark ? '#40250F' : '#FFFFFF', fontWeight: 500, opacity: cancelOk ? 1 : 0.4 }}>
+                {cancelBusy ? '取消中…' : '確定取消'}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     );
@@ -1174,17 +1194,28 @@ function maskPhone(p: string) {
   return p.length >= 7 ? `${p.slice(0, 4)}***${p.slice(-3)}` : p;
 }
 
-function BackBtn({ onClick }: { onClick: () => void }) {
+/** <img> that renders `fallback` when there is no src or the file fails to load. Remount it (key) per subject. */
+function Photo({ src, alt, className, fallback = null }: { src?: string | null; alt: string; className?: string; fallback?: ReactNode }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return <>{fallback}</>;
+  return <img src={src} alt={alt} className={className} decoding="async" onError={() => setBroken(true)} />;
+}
+
+function CoachAvatar({ name, src, size = 44, on = false }: { name: string; src?: string | null; size?: number; on?: boolean }) {
   return (
-    <button className="press icon-btn" onClick={onClick} aria-label="返回">
-      <IconBack />
-    </button>
+    <span
+      className="serif avatar"
+      aria-hidden="true"
+      style={{ width: size, height: size, overflow: 'hidden', fontSize: Math.round(size * 0.42), fontWeight: 700, background: on ? 'var(--onAccent)' : 'var(--soft)', color: on ? 'var(--accent)' : 'var(--accentDeep)', boxShadow: on ? '0 0 0 2px var(--onAccent)' : 'none' }}
+    >
+      <Photo key={src ?? ''} src={src} alt="" className="avatar-img" fallback={name.charAt(0)} />
+    </span>
   );
 }
 
-function EntryRow({ radius, icon, title, sub, badge, onClick }: { radius: string; icon: ReactNode; title: string; sub: string; badge?: number; onClick: () => void }) {
+function EntryRow({ name, radius, icon, title, sub, badge, onClick }: { name: string; radius: string; icon: ReactNode; title: string; sub: string; badge?: number; onClick: () => void }) {
   return (
-    <button className="press list-row" onClick={onClick} style={{ borderRadius: radius }} aria-label={badge ? `${title}，${sub}` : undefined}>
+    <button className={`press list-row entry-row ${name}`} onClick={onClick} style={{ borderRadius: radius, height: 62 }} aria-label={badge ? `${title}，${sub}` : undefined}>
       <span className="avatar">{icon}</span>
       <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ fontSize: 16, fontWeight: 500 }}>{title}</span>
@@ -1198,9 +1229,9 @@ function EntryRow({ radius, icon, title, sub, badge, onClick }: { radius: string
   );
 }
 
-function MethodCard({ radius, icon, title, sub, onClick }: { radius: string; icon: ReactNode; title: string; sub: string; onClick: () => void }) {
+function MethodCard({ name, radius, icon, title, sub, onClick }: { name: string; radius: string; icon: ReactNode; title: string; sub: string; onClick: () => void }) {
   return (
-    <button className="press" onClick={onClick} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '22px 20px', borderRadius: radius, background: 'var(--card)', textAlign: 'left' }}>
+    <button className={`press method-card ${name}`} onClick={onClick} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '22px 20px', borderRadius: radius, background: 'var(--card)', textAlign: 'left' }}>
       <span style={{ width: 52, height: 52, borderRadius: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--soft)', color: 'var(--accentDeep)', flex: '0 0 auto' }}>{icon}</span>
       <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
         <span className="serif" style={{ fontSize: 19, fontWeight: 700 }}>{title}</span>
@@ -1213,7 +1244,7 @@ function MethodCard({ radius, icon, title, sub, onClick }: { radius: string; ico
 
 function InfoRow({ icon, label, value, sub, action, warn, last }: { icon: ReactNode; label: string; value: string; sub?: string; action?: ReactNode; warn?: boolean; last?: boolean }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '16px 18px', borderBottom: last ? 'none' : '1px solid var(--lineSoft)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px', borderBottom: last ? 'none' : '1px solid var(--lineSoft)' }}>
       <span style={{ color: 'var(--accentDeep)', display: 'flex', flex: '0 0 auto' }}>{icon}</span>
       <span className="muted" style={{ fontSize: 14, width: 40, flex: '0 0 auto' }}>{label}</span>
       <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>

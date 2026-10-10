@@ -43,6 +43,25 @@ export const IconCheck = () => (
     <path className="check-path" d="M5 12.5l4.5 4.5L19 7.5" />
   </svg>
 );
+export const IconQr = (p: P) => (
+  <Svg {...p}><rect x="4" y="4" width="6" height="6" rx="1.2" /><rect x="14" y="4" width="6" height="6" rx="1.2" /><rect x="4" y="14" width="6" height="6" rx="1.2" /><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h1M20 14v1" /></Svg>
+);
+export const IconHourglass = (p: P) => (
+  <Svg size={16} sw={2} {...p}><path d="M7 3.5h10M7 20.5h10M8 3.5c0 4 8 5 8 8.5s-8 4.5-8 8.5M16 3.5c0 4-8 5-8 8.5s8 4.5 8 8.5" /></Svg>
+);
+export const IconClose = (p: P) => <Svg size={14} sw={2.2} {...p}><path d="M6 6l12 12M18 6L6 18" /></Svg>;
+export const IconPlus = (p: P) => <Svg size={18} sw={2.2} {...p}><path d="M12 5v14M5 12h14" /></Svg>;
+export const IconMinus = (p: P) => <Svg size={18} sw={2.2} {...p}><path d="M5 12h14" /></Svg>;
+export const IconReceipt = (p: P) => (
+  <Svg {...p}><path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z" /><path d="M9 8.5h6M9 12h6M9 15.5h3" /></Svg>
+);
+/** shaker cup */
+export const IconShake = (p: P) => (
+  <Svg size={26} sw={1.9} {...p}><path d="M7 8h10l-1.3 11.2a1.5 1.5 0 01-1.5 1.3H9.8a1.5 1.5 0 01-1.5-1.3z" /><path d="M6.5 8h11M8.5 8l.6-3h5.8l.6 3M14 3l1.5-1" /><path d="M7.6 13h8.8" /></Svg>
+);
+export const IconBowl = (p: P) => (
+  <Svg size={26} sw={1.9} {...p}><path d="M3.5 11.5h17a8.5 8.5 0 01-17 0z" /><path d="M9 20h6M8 8.5c1-2 3-2.5 4-1M13 8c.8-1.6 2.6-2 3.6-.8" /></Svg>
+);
 export const IconCoffee = (p: P) => (
   <Svg size={26} sw={1.9} {...p}><path d="M5 9h11v5a5 5 0 01-5 5h-1a5 5 0 01-5-5z" /><path d="M16 10.5h1.5a2.5 2.5 0 010 5H16" /><path d="M8.5 3.5c-.6.8-.6 1.7 0 2.5M12 3.5c-.6.8-.6 1.7 0 2.5" /></Svg>
 );
