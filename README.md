@@ -126,6 +126,8 @@ pg_ctl -D /path/to/pgdata -o "-p 5432 -c max_connections=300" -l pg.log start
 | GET | `/me/bookings` | 我的預約：`upcoming`（含取消截止時間與是否可取消）與 `history`（最近 30 筆） |
 | POST | `/bookings`（header `Idempotency-Key`） | 預約：body `{ sessionId, paymentSource: "WALLET"\|"MEMBERSHIP", walletId?, membershipId? }`；首次 201，重送同 key 回 200 + `Idempotent-Replayed: true` |
 | POST | `/bookings/:id/cancel` | 會員取消（截止時間前才可，退位置與點數/額度） |
+| GET | `/admin/me` | 員工本人：姓名、角色與權限、所屬分館（店內頁 `/staff` 使用） |
+| GET | `/admin/branches/:branchId/sessions[?date=]` | 店內：某日（預設今天）的所有課程（含停課）與預約名單 |
 | POST | `/admin/sessions` | 排課；`publish_at`、`booking_open_at` 依 tenant/分館設定計算，並檢查教練/教室時段衝突 |
 | POST | `/admin/sessions/:id/cancel` | 停課：所有預約取消並退還 |
 | POST | `/admin/bookings/:id/redeem` | 核銷：寫入 `redemption`，營收於此認列 |
@@ -135,8 +137,12 @@ pg_ctl -D /path/to/pgdata -o "-p 5432 -c max_connections=300" -l pg.log start
 | POST | `/orders/:id/cancel` | 會員取消點餐（取餐前 15 分鐘前、尚未製作才可） |
 | GET | `/admin/branches/:branchId/orders[?date=]` | 櫃台：某日要取餐的訂單（含會員姓名電話） |
 | POST | `/admin/orders/:id/ready`、`/admin/orders/:id/pick-up` | 櫃台：製作完成／已取餐 |
+| GET | `/me/profile` | 會員檔案：基本資料、每個方案適用的合約（有簽署紀錄時為簽署當時的版本，`newerVersion` 表示之後已有新版）、會員規章 |
+| GET | `/admin/contracts` | 合約設定：會員規章與各方案目前的合約、版本紀錄與簽署人數；`canEdit` 表示此員工可否發布 |
+| GET | `/admin/contracts/:id` | 某一版合約全文（查看舊版） |
+| POST | `/admin/contracts` | 發布新版合約：body `{ passPlanId \| null, title, body }`（`null` = 會員規章），版本號自動 +1、舊版不會被修改；需角色權限 `*` 或 `contracts.manage` |
 
-錯誤回應格式：`{ statusCode, code, message }`，`code` 例如 `SESSION_FULL`、`INSUFFICIENT_CREDIT`、`QUOTA_EXHAUSTED`、`MEMBERSHIP_UNPAID`、`CANCEL_DEADLINE_PASSED`、`ALREADY_BOOKED`、`IDEMPOTENCY_KEY_REUSED`。
+錯誤回應格式：`{ statusCode, code, message }`，`code` 例如 `SESSION_FULL`、`INSUFFICIENT_CREDIT`、`QUOTA_EXHAUSTED`、`MEMBERSHIP_UNPAID`、`CANCEL_DEADLINE_PASSED`、`ALREADY_BOOKED`、`IDEMPOTENCY_KEY_REUSED`、`FORBIDDEN`、`CONTRACT_VERSION_CONFLICT`。
 
 ## 執行測試
 

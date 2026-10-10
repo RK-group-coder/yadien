@@ -6,6 +6,8 @@ import { CoachesService } from './coaches/coaches.service';
 import { MembersService } from './members/members.service';
 import { CatalogService } from './catalog/catalog.service';
 import { OrdersService } from './orders/orders.service';
+import { StaffService } from './staff/staff.service';
+import { ContractsService } from './contracts/contracts.service';
 import { MemberAuthGuard, StaffAuthGuard } from './common/auth.guards';
 import { MemberId, StaffId, TenantId } from './common/request-context';
 import { badRequest, requireUuid } from './common/errors';
@@ -20,6 +22,7 @@ export class MemberController {
     private readonly members: MembersService,
     private readonly catalog: CatalogService,
     private readonly orders: OrdersService,
+    private readonly contracts: ContractsService,
   ) {}
 
   /** Course categories of the tenant (category tabs). */
@@ -155,6 +158,15 @@ export class MemberController {
   cancelOrder(@TenantId() tenantId: string, @MemberId() memberId: string, @Param('id') id: string) {
     return this.orders.cancelByMember(tenantId, memberId, requireUuid(id, 'id'));
   }
+
+  // ---------- 會員檔案・合約 ----------
+
+  /** 會員檔案: profile, memberships with the contract terms that apply to each, and the general member rules. */
+  @Get('me/profile')
+  @UseGuards(MemberAuthGuard)
+  profile(@TenantId() tenantId: string, @MemberId() memberId: string) {
+    return this.contracts.profile(tenantId, memberId);
+  }
 }
 
 /** Staff endpoints (no UI in this slice). */
@@ -165,7 +177,21 @@ export class AdminController {
     private readonly bookings: BookingService,
     private readonly sessions: SessionsService,
     private readonly orders: OrdersService,
+    private readonly staff: StaffService,
+    private readonly contracts: ContractsService,
   ) {}
+
+  /** The signed-in staff member (role, branches) for the in-store page. */
+  @Get('me')
+  me(@TenantId() tenantId: string, @StaffId() staffId: string) {
+    return this.staff.me(tenantId, staffId);
+  }
+
+  /** 今日課表：a day's sessions (any status) with their rosters. */
+  @Get('branches/:branchId/sessions')
+  daySessions(@TenantId() tenantId: string, @Param('branchId') branchId: string, @Query('date') date?: string) {
+    return this.staff.daySessions(tenantId, requireUuid(branchId, 'branchId'), date);
+  }
 
   @Post('sessions')
   createSession(@TenantId() tenantId: string, @StaffId() staffId: string, @Body() body: CreateSessionInput) {
@@ -205,5 +231,26 @@ export class AdminController {
   @HttpCode(200)
   orderPickedUp(@TenantId() tenantId: string, @Param('id') id: string) {
     return this.orders.markPickedUp(tenantId, requireUuid(id, 'id'));
+  }
+
+  // ---------- 合約設定 ----------
+
+  /** General member rules + every pass plan, each with its current terms and version history. */
+  @Get('contracts')
+  listContracts(@TenantId() tenantId: string, @StaffId() staffId: string) {
+    return this.contracts.listForStaff(tenantId, staffId);
+  }
+
+  @Get('contracts/:id')
+  contract(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.contracts.getVersion(tenantId, requireUuid(id, 'id'));
+  }
+
+  /** Publish new terms as the next version (needs the contracts.manage permission). */
+  @Post('contracts')
+  publishContract(@TenantId() tenantId: string, @StaffId() staffId: string, @Body() body: any) {
+    const input = ContractsService.parsePublishInput(body);
+    if (input.passPlanId) requireUuid(input.passPlanId, 'passPlanId');
+    return this.contracts.publish(tenantId, staffId, input);
   }
 }

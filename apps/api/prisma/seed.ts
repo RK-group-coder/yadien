@@ -11,6 +11,7 @@
  */
 import 'dotenv/config';
 import { PrismaClient, Prisma } from '@prisma/client';
+import { seedContracts, type PlanForContract } from './contract-templates';
 
 const prisma = new PrismaClient();
 
@@ -46,6 +47,11 @@ function todayDate(): Date {
 }
 function plusMonths(d: Date, m: number): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + m, d.getUTCDate() - 1));
+}
+
+/** The demo plans as contract inputs (prices as plain numbers). */
+function asContractPlans(...plans: { id: string; name: string; monthlyPrice: Prisma.Decimal | null; contractMonths: number | null; billingMode: 'RECURRING' | 'MANUAL' }[]): PlanForContract[] {
+  return plans.map((p) => ({ ...p, monthlyPrice: p.monthlyPrice == null ? null : Number(p.monthlyPrice) }));
 }
 
 /** Demo coach photos, served by the web app from apps/web/public/coaches. */
@@ -173,6 +179,8 @@ async function seedBodyAesthetics() {
   await prisma.planAddon.create({
     data: { tenantId, passPlanId: free.id, categoryId: hyrox.id, name: '加購 HYROX（暫定）', monthlyPrice: 300, perMonth: 4 }, // 暫定：價格與堂數
   });
+  // Contract terms v1 (範本) for the general rules and each plan
+  const contracts = await seedContracts(prisma, tenantId, IDS.bodyStaff, '體態美學所', asContractPlans(p888, p1088, free));
 
   // Point tickets
   const tt = await prisma.ticketType.create({ data: { tenantId, name: '團課點數', categoryId: null } });
@@ -192,6 +200,8 @@ async function seedBodyAesthetics() {
       contractEnd: plusMonths(start, 12),
       billingMode: 'RECURRING',
       paidThrough: endOfThisMonth(),
+      contractVersionId: contracts.get(p888.id),
+      contractSignedAt: new Date(),
     },
   });
   await prisma.memberWallet.create({
@@ -281,6 +291,7 @@ async function seedYoga() {
   await prisma.planAddon.create({
     data: { tenantId, passPlanId: free.id, categoryId: ref.id, name: '加購器械團課（暫定）', monthlyPrice: 400, perMonth: 4 }, // 暫定：價格與堂數
   });
+  const contracts = await seedContracts(prisma, tenantId, IDS.yogaStaff, '瑜伽館', asContractPlans(p888, p1088, free));
 
   const privTicket = await prisma.ticketType.create({ data: { tenantId, name: '1對1 皮拉提斯堂數', categoryId: pil.id } });
   await prisma.ticketPlan.create({
@@ -299,6 +310,8 @@ async function seedYoga() {
       contractEnd: null,
       billingMode: 'MANUAL',
       paidThrough: endOfThisMonth(),
+      contractVersionId: contracts.get(p1088.id),
+      contractSignedAt: new Date(),
     },
   });
   await prisma.memberWallet.create({

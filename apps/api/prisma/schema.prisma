@@ -129,6 +129,7 @@ model Tenant {
   members          Member[]
   ticketTypes      TicketType[]
   passPlans        PassPlan[]
+  contracts        ContractVersion[]
 
   @@map("tenant")
 }
@@ -192,16 +193,17 @@ model Role {
 }
 
 model Staff {
-  id       String        @id @default(uuid()) @db.Uuid
-  tenantId String        @map("tenant_id") @db.Uuid
-  roleId   String        @map("role_id") @db.Uuid
-  name     String
-  email    String
-  active   Boolean       @default(true)
-  tenant   Tenant        @relation(fields: [tenantId], references: [id])
-  role     Role          @relation(fields: [roleId], references: [id])
-  branches StaffBranch[]
-  coach    Coach?
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  roleId             String            @map("role_id") @db.Uuid
+  name               String
+  email              String
+  active             Boolean           @default(true)
+  tenant             Tenant            @relation(fields: [tenantId], references: [id])
+  role               Role              @relation(fields: [roleId], references: [id])
+  branches           StaffBranch[]
+  coach              Coach?
+  contractsPublished ContractVersion[]
 
   @@unique([tenantId, email])
   @@map("staff")
@@ -479,6 +481,7 @@ model PassPlan {
   entitlements   PlanEntitlement[]
   addons         PlanAddon[]
   memberships    Membership[]
+  contracts      ContractVersion[]
 
   @@unique([tenantId, code])
   @@map("pass_plan")
@@ -517,21 +520,24 @@ model PlanAddon {
 }
 
 model Membership {
-  id            String            @id @default(uuid()) @db.Uuid
-  tenantId      String            @map("tenant_id") @db.Uuid
-  memberId      String            @map("member_id") @db.Uuid
-  passPlanId    String            @map("pass_plan_id") @db.Uuid
-  contractStart DateTime          @map("contract_start") @db.Date
-  contractEnd   DateTime?         @map("contract_end") @db.Date // NULL = open-ended (no contract)
-  status        MembershipStatus  @default(ACTIVE)
-  billingMode   BillingMode       @map("billing_mode")
-  paidThrough   DateTime?         @map("paid_through") @db.Date // quota booking requires paid_through >= session date
-  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  member        Member            @relation(fields: [memberId], references: [id])
-  passPlan      PassPlan          @relation(fields: [passPlanId], references: [id])
-  addons        MembershipAddon[]
-  usages        MembershipUsage[]
-  bookings      Booking[]
+  id                String            @id @default(uuid()) @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
+  memberId          String            @map("member_id") @db.Uuid
+  passPlanId        String            @map("pass_plan_id") @db.Uuid
+  contractStart     DateTime          @map("contract_start") @db.Date
+  contractEnd       DateTime?         @map("contract_end") @db.Date // NULL = open-ended (no contract)
+  status            MembershipStatus  @default(ACTIVE)
+  billingMode       BillingMode       @map("billing_mode")
+  paidThrough       DateTime?         @map("paid_through") @db.Date // quota booking requires paid_through >= session date
+  contractVersionId String?           @map("contract_version_id") @db.Uuid // the exact terms the member signed; NULL = no signing record
+  contractSignedAt  DateTime?         @map("contract_signed_at") @db.Timestamptz(3)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  member            Member            @relation(fields: [memberId], references: [id])
+  passPlan          PassPlan          @relation(fields: [passPlanId], references: [id])
+  contractVersion   ContractVersion?  @relation(fields: [contractVersionId], references: [id], onDelete: Restrict)
+  addons            MembershipAddon[]
+  usages            MembershipUsage[]
+  bookings          Booking[]
 
   @@index([tenantId, memberId])
   @@map("membership")
@@ -678,4 +684,28 @@ model FoodOrderItem {
 
   @@index([orderId])
   @@map("food_order_item")
+}
+
+// ---------- 合約 (contract terms) ----------
+
+/// One published version of a contract's terms. Rows are never edited: publishing a change inserts
+/// version + 1 under the same scope, so a member always keeps the exact text they signed.
+/// Scope: pass_plan_id set = that monthly plan's contract; NULL = the tenant's general member rules (會員規章).
+/// Version numbers are unique per scope (partial unique indexes + CHECKs in the migration).
+model ContractVersion {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  passPlanId    String?      @map("pass_plan_id") @db.Uuid
+  version       Int
+  title         String
+  body          String
+  publishedAt   DateTime     @default(now()) @map("published_at") @db.Timestamptz(3)
+  publishedById String       @map("published_by") @db.Uuid
+  tenant        Tenant       @relation(fields: [tenantId], references: [id])
+  passPlan      PassPlan?    @relation(fields: [passPlanId], references: [id], onDelete: Restrict)
+  publishedBy   Staff        @relation(fields: [publishedById], references: [id])
+  memberships   Membership[]
+
+  @@index([tenantId, passPlanId])
+  @@map("contract_version")
 }
