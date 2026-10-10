@@ -16,17 +16,20 @@ export interface CafeAppProps {
   branchName: string;
   isDark: boolean;
   onExit: () => void;
+  /** tells the shell whether to show the bottom nav: on the menu and my-orders, not mid-checkout */
+  onNavVisible: (visible: boolean) => void;
   flash: (msg: string, error?: boolean) => void;
 }
 
 type CafeScreen = 'menu' | 'checkout' | 'ordered' | 'orders';
+const NAV_SPACE = 84; // room kept for the app's bottom nav (76px tall, 14px off the bottom) on the menu and my-orders — plus the safe area (--sab)
 
 const MAX_QTY = 20; // per item, same as the API
 const NOTE_MAX = 100;
 const STATUS_LABEL: Record<FoodOrder['status'], string> = { PLACED: '等待製作', READY: '可取餐', PICKED_UP: '已取餐', CANCELLED: '已取消' };
 const RELOAD_MENU_ON = ['INVALID_PICKUP_TIME', 'MENU_ITEM_SOLD_OUT', 'MENU_ITEM_NOT_FOUND'];
 
-export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: CafeAppProps) {
+export default function CafeApp({ api, tz, branchName, isDark, onExit, onNavVisible, flash }: CafeAppProps) {
   // ---------- navigation ----------
   const [screen, setScreen] = useState<CafeScreen>('menu');
   const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
@@ -73,6 +76,7 @@ export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: 
   useEffect(() => {
     if (screen === 'menu' || screen === 'orders') void loadOrders();
   }, [screen, loadOrders]);
+  useEffect(() => onNavVisible(screen === 'menu' || screen === 'orders'), [screen, onNavVisible]);
 
   // ---------- cart ----------
   const [section, setSection] = useState<string | null>(null);
@@ -190,9 +194,9 @@ export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: 
           <span className="serif" style={{ fontSize: 18, fontWeight: 700 }}>館內點餐</span>
           <span style={{ width: 48 }} aria-hidden="true" />
         </div>
-        <div className="scroll cafe-menu-content" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: `0 0 ${count ? 168 : 96}px` }}>
+        <div className="scroll cafe-menu-content" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: `0 0 calc(${(count ? 168 : 96) + NAV_SPACE}px + var(--sab))` }}>
           <section aria-label="預約取餐說明" className="cafe-hero">
-            <span aria-hidden="true" className="cafe-hero-icon breathe"><IconShake size={96} /></span>
+            <span aria-hidden="true" className="cafe-hero-icon"><IconShake size={96} /></span>
             <span style={{ fontSize: 12, letterSpacing: '.2em', opacity: 0.75 }}>PRE-ORDER · PICK UP</span>
             <span className="serif" style={{ fontSize: 20, fontWeight: 700 }}>預約取餐</span>
             <span style={{ fontSize: 13, lineHeight: 1.55, opacity: 0.85 }}>
@@ -241,7 +245,7 @@ export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: 
         </div>
 
         {/* 我的訂單 stays put at the very bottom; the checkout button slides up above it once the cart has items. */}
-        <div className="cart-bar cafe-bottom">
+        <div className="cart-bar cafe-bottom" style={{ bottom: `calc(${NAV_SPACE}px + var(--sab))` }}>
           {count > 0 && (
             <button className="press primary-btn sheet" onClick={toCheckout} style={{ width: '100%', justifyContent: 'space-between', padding: '0 22px 0 26px' }}>
               <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
@@ -353,7 +357,7 @@ export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: 
             <Row icon={<IconTicket />} label="付款" value="取餐時於櫃台付款" last />
           </div>
         </div>
-        <div className="checkout-submit" style={{ padding: '12px 20px 26px', background: 'var(--bg)', borderTop: '1px solid var(--lineSoft)', flex: '0 0 auto' }}>
+        <div className="checkout-submit" style={{ padding: '12px 20px calc(26px + var(--sab))', background: 'var(--bg)', borderTop: '1px solid var(--lineSoft)', flex: '0 0 auto' }}>
           <button className="press primary-btn" disabled={!canPlace} onClick={() => void place()} style={{ width: '100%' }}>
             {busy ? '送出中…' : !pickupAt ? '先選擇取餐時間' : `確認下單 · ${money(total)}`}
           </button>
@@ -405,7 +409,7 @@ export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: 
           <BackBtn onClick={back} />
           <h1 className="serif" style={{ fontSize: 22, fontWeight: 700 }}>我的訂單</h1>
         </div>
-        <div className="scroll stagger my-orders-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 20px 40px' }}>
+        <div className="scroll stagger my-orders-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: `6px 20px calc(${40 + NAV_SPACE}px + var(--sab))` }}>
           {orders === null && [0, 1].map((i) => <div key={i} className="skeleton" style={{ height: 128, borderRadius: 24 }} />)}
           {up.map((o) => (
             <div key={o.id} className="order-card" style={{ padding: '16px 18px 14px', borderRadius: 24, background: 'var(--card)', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -434,7 +438,7 @@ export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: 
           ))}
           {orders !== null && up.length === 0 && (
             <div className="empty" style={{ marginTop: 24 }}>
-              <span className="breathe" style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--soft)', color: 'var(--accentDeep)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconCoffee /></span>
+              <span style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--soft)', color: 'var(--accentDeep)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconCoffee /></span>
               <span className="serif" style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>沒有待取餐的訂單</span>
               <span className="muted" style={{ fontSize: 14 }}>練完來杯木瓜蛋白飲吧。</span>
               <button className="press" onClick={() => jump('menu', 'back', [])} style={{ marginTop: 8, height: 48, padding: '0 24px', borderRadius: 999, background: 'var(--accent)', color: 'var(--onAccent)', fontWeight: 500 }}>去點餐</button>
@@ -468,7 +472,7 @@ export default function CafeApp({ api, tz, branchName, isDark, onExit, flash }: 
     if (!o) return null;
     return (
       <div className="sheet-bg" onClick={(e) => e.target === e.currentTarget && !cancelBusy && setCancelId(null)}>
-        <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="order-cancel-title" style={{ width: '100%', padding: '26px 22px 30px', borderRadius: '28px 28px 0 0', background: 'var(--bg)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="order-cancel-title" style={{ width: '100%', padding: '26px 22px calc(30px + var(--sab))', borderRadius: '28px 28px 0 0', background: 'var(--bg)', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <span id="order-cancel-title" className="serif" style={{ fontSize: 22, fontWeight: 700 }}>確定要取消這筆訂單？</span>
           <span className="muted" style={{ fontSize: 14, lineHeight: 1.6 }}>
             {whenLabel(o.pickupAt)} 取餐 · {itemsSummary(o)}。尚未付款，取消後不會收費。

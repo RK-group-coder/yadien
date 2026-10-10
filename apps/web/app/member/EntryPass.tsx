@@ -1,5 +1,8 @@
 'use client';
 
+import { useState } from 'react';
+import type { CSSProperties } from 'react';
+
 /**
  * Entry QR code — MOCKUP ONLY. The pattern is decorative (deterministic from `seed`) and encodes
  * nothing; the real pass will come from the gate / check-in system once it exists.
@@ -8,6 +11,8 @@ export interface EntryPassProps {
   memberName: string;
   branchName: string;
   seed: string;
+  /** centre of the button that opened the pass, as an offset from the centre of the app frame — the card grows out of it and shrinks back into it */
+  origin: { x: number; y: number };
   onClose: () => void;
 }
 
@@ -54,11 +59,29 @@ function MockQr({ seed, size }: { seed: string; size: number }) {
   );
 }
 
-export default function EntryPass({ memberName, branchName, seed, onClose }: EntryPassProps) {
+export default function EntryPass({ memberName, branchName, seed, origin, onClose }: EntryPassProps) {
+  const [closing, setClosing] = useState(false);
+  // with reduced motion there is no exit animation to wait for, so close straight away
+  const close = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? onClose() : setClosing(true));
+  const finish = () => closing && onClose();
   return (
-    <div className="sheet-bg entry-pass-sheet" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="entry-pass-title" style={{ width: '100%', padding: '24px 22px 30px', borderRadius: '28px 28px 0 0', background: 'var(--bg)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, textAlign: 'center' }}>
-        <span style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--line)', opacity: 0.5 }} aria-hidden="true" />
+    <div
+      className={`entry-pass-bg${closing ? ' out' : ''}`}
+      onClick={(e) => e.target === e.currentTarget && close()}
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+      onAnimationEnd={(e) => e.target === e.currentTarget && finish()}
+    >
+      <div
+        className={`entry-pass-pop${closing ? ' out' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="entry-pass-title"
+        style={{ '--ox': `${origin.x}px`, '--oy': `${origin.y}px` } as CSSProperties}
+        onAnimationEnd={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget) finish();
+        }}
+      >
         <span id="entry-pass-title" className="serif" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>入場 QR Code</span>
         <span className="muted" style={{ fontSize: 14 }}>{memberName} · {branchName}</span>
         <div className="entry-pass-code" style={{ padding: 14, borderRadius: 24, background: '#FFFFFF', boxShadow: '0 10px 28px var(--navShadow)', marginTop: 4 }}>
@@ -66,7 +89,7 @@ export default function EntryPass({ memberName, branchName, seed, onClose }: Ent
         </div>
         <span style={{ fontSize: 14, lineHeight: 1.6 }}>請在入口掃描器前出示，並調亮螢幕</span>
         <span className="muted" style={{ fontSize: 12 }}>示意畫面：此 QR Code 尚未連接入場系統</span>
-        <button className="press primary-btn" autoFocus onClick={onClose} style={{ width: '100%', height: 56, marginTop: 6 }}>完成</button>
+        <button className="press primary-btn" autoFocus onClick={close} style={{ width: '100%', height: 56, marginTop: 6 }}>完成</button>
       </div>
     </div>
   );

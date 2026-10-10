@@ -131,6 +131,30 @@ export interface FoodOrder {
 export interface MyOrders { upcoming: FoodOrder[]; history: FoodOrder[] }
 export interface PlaceOrder { pickupAt: string; items: { menuItemId: string; qty: number }[]; note?: string }
 
+/** One published version of contract terms. */
+export interface ContractTerms { id: string; version: number; title: string; body: string; publishedAt: string; publishedBy: string }
+export type MembershipStatus = 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'EXPIRED';
+/** 會員檔案 */
+export interface Profile {
+  member: { id: string; name: string; phone: string; status: 'ACTIVE' | 'SUSPENDED'; joinedAt: string };
+  memberships: {
+    id: string;
+    status: MembershipStatus;
+    plan: { id: string; name: string; code: string; monthlyPrice: string | null; contractMonths: number | null };
+    contractStart: string;
+    contractEnd: string | null;
+    billingMode: 'RECURRING' | 'MANUAL';
+    paidThrough: string | null;
+    /** null = no signing record; `contract` is then the plan's current terms */
+    signedAt: string | null;
+    contract: ContractTerms | null;
+    /** a newer version the store published after this member signed (applies to new sign-ups) */
+    newerVersion: number | null;
+  }[];
+  /** 會員規章 */
+  general: ContractTerms | null;
+}
+
 export type PaymentChoice =
   | { paymentSource: 'MEMBERSHIP'; membershipId: string }
   | { paymentSource: 'WALLET'; walletId: string };
@@ -189,6 +213,7 @@ export function createApi(cfg: ApiConfig) {
         true,
       ),
     cancelOrder: (orderId: string) => req<FoodOrder>(`/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' }, true),
+    profile: () => req<Profile>('/me/profile', {}, true),
   };
 }
 

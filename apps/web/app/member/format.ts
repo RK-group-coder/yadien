@@ -29,6 +29,14 @@ export const dayOf = (date: string) => Number(date.slice(8, 10));
 export function fmtDate(date: string): string {
   return `${monthOf(date)} 月 ${dayOf(date)} 日 · ${weekdayLabel(date)}`;
 }
+/** "2026/10/12" */
+export const fmtYmd = (date: string) => date.slice(0, 10).replaceAll('-', '/');
+
+/** 0912***001 */
+export function maskPhone(p: string) {
+  return p.length >= 7 ? `${p.slice(0, 4)}***${p.slice(-3)}` : p;
+}
+
 /** "10/12" */
 export const fmtShort = (date: string) => `${monthOf(date)}/${dayOf(date)}`;
 

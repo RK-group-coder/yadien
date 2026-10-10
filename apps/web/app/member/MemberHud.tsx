@@ -3,12 +3,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Summary } from './api';
-import { addDaysTo, dayOf, lastDayOfMonth, localDateOf, monthOf, weekdayLabel } from './format';
-import { paidBadge } from './logic';
+import { addDaysTo, lastDayOfMonth, localDateOf } from './format';
 import { IconClass, IconClose, IconHourglass, IconTicket } from './icons';
 
 /**
- * Home header as a game-style HUD: membership level badge + resource counters
+ * Home header as a game-style HUD: resource counters
  * (sessions left this month, credits), and a floating speech bubble for the nearest expiry.
  */
 export interface MemberHudProps {
@@ -76,8 +75,6 @@ export default function MemberHud({ summary, tz, today, tenantName }: MemberHudP
     .sort((a, b) => a.expires!.date.localeCompare(b.expires!.date))[0];
   const active = counters.find((c) => c.key === bubbleKey) ?? soonest;
   const showBubble = !dismissed && !!active?.expires;
-  const unpaid = ms && paidBadge(ms.paidThrough, today) === '本月待繳費';
-  const level = ms?.planName ?? (summary?.wallets.length ? '點數會員' : summary ? '尚無方案' : '');
 
   return (
     <header className="home-header hud">
@@ -87,18 +84,7 @@ export default function MemberHud({ summary, tz, today, tenantName }: MemberHudP
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
           <span className="hud-brand">ATHENS FITNESS</span>
           <span className="serif" style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.2 }}>{tenantName}</span>
-          {level && (
-            <span className={`hud-tier${unpaid ? ' warn' : ''}`}>
-              <span aria-hidden="true" className="hud-tier-gem" />
-              {level}
-              {unpaid && <b> · 本月待繳費</b>}
-            </span>
-          )}
         </div>
-        <span className="hud-date" aria-label={`今天 ${monthOf(today)} 月 ${dayOf(today)} 日`}>
-          <span className="serif">{dayOf(today)}</span>
-          <span>{monthOf(today)}月 · {weekdayLabel(today).slice(1)}</span>
-        </span>
       </div>
 
       <div className="hud-counters" aria-label="本月剩餘">

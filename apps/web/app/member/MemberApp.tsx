@@ -8,7 +8,7 @@ import {
 } from './api';
 import { errorMessage } from './errors';
 import {
-  addDaysTo, coachTypeLabel, dayOf, daysInMonth, fmtDate, localDateOf, localTimeOf, monthOf, monthStart, priceLabel, weekdayLabel, weekdayOf,
+  addDaysTo, coachTypeLabel, dayOf, daysInMonth, fmtDate, localDateOf, localTimeOf, monthOf, monthStart, weekdayLabel, weekdayOf,
 } from './format';
 import { choosePayment, groupSlots, paidBadge, sessionDisabled, uuid } from './logic';
 import { load, save, THEME_KEY } from './storage';
@@ -16,14 +16,18 @@ import { BackBtn } from './ui';
 import CafeApp from './CafeApp';
 import MemberHud from './MemberHud';
 import EntryPass from './EntryPass';
+import HomeGeo from './HomeGeo'; // the Greek line-art version (temple, owl, φ spiral) is in ./HomeAgora
+import Splash from './Splash';
+import CalendarApp from './CalendarApp';
+import ProfileApp from './ProfileApp';
 import {
   IconArrow, IconBack, IconCalendar, IconCalendarCheck, IconCheck, IconChevron, IconClass, IconCoffee, IconClock, IconGroup, IconHeart, IconHome,
-  IconMenu, IconMic, IconPerson, IconPin, IconQr, IconSearch, IconSettings, IconTicket,
+  IconMenu, IconMic, IconPerson, IconPin, IconIdCard, IconQr, IconSearch, IconTicket,
 } from './icons';
 
 export interface MemberAppProps { apiUrl: string; tenantId: string; branchId: string; memberId: string }
 
-type Screen = 'home' | 'method' | 'date' | 'time' | 'coach' | 'done' | 'mine' | 'fav' | 'settings' | 'cafe';
+type Screen = 'calendar' | 'home' | 'method' | 'date' | 'time' | 'coach' | 'done' | 'mine' | 'fav' | 'profile' | 'cafe';
 type Mode = 'time' | 'coach';
 interface FavCoach { id: string; name: string; type: CoachType }
 interface Toast { msg: string; error: boolean; id: number }
@@ -31,10 +35,10 @@ interface Toast { msg: string; error: boolean; id: number }
 /** Bottom nav. `key` also names the element (className `nav-item nav-<key>`). */
 const NAV_ITEMS = [
   { key: 'home', label: '首頁', screen: 'home' },
-  { key: 'search', label: '搜尋', screen: 'coach' },
+  { key: 'calendar', label: '行事曆', screen: 'calendar' },
   { key: 'cafe', label: '點餐', screen: 'cafe' },
   { key: 'fav', label: '收藏', screen: 'fav' },
-  { key: 'settings', label: '設定', screen: 'settings' },
+  { key: 'profile', label: '會員檔案', screen: 'profile' },
 ] as const satisfies readonly { key: string; label: string; screen: Screen }[];
 type NavKey = (typeof NAV_ITEMS)[number]['key'];
 const HOME_TABS = ['推薦', '熱門', '我', '已收藏'];
@@ -68,7 +72,9 @@ export default function MemberApp(props: MemberAppProps) {
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelTyped, setCancelTyped] = useState('');
-  const [entryPass, setEntryPass] = useState(false);
+  const [cafeNav, setCafeNav] = useState(true);
+  const [profileNav, setProfileNav] = useState(true);
+  const [entryPass, setEntryPass] = useState<{ x: number; y: number } | null>(null);
   const [photoView, setPhotoView] = useState<{ src: string; name: string } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const idemKeys = useRef<Record<string, string>>({});
@@ -179,6 +185,7 @@ export default function MemberApp(props: MemberAppProps) {
     return () => clearInterval(t);
   }, []);
   const today = localDateOf(now, tz);
+  const [calendarDate, setCalendarDate] = useState<string | null>(null);
   const windowEnd = addDaysTo(today, branch?.bookingOpenDays ?? 7);
   const bookedIds = useMemo(() => new Set((bookings?.upcoming ?? []).map((b) => b.session.id)), [bookings]);
   const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? '';
@@ -241,7 +248,7 @@ export default function MemberApp(props: MemberAppProps) {
     setCat('all');
     setQuery('');
     void loadDay(d);
-    go('coach', ['home']);
+    go('coach', screen === 'calendar' ? ['home', 'calendar'] : ['home']);
   }
   function pickTimeForCoach() {
     setMonthOffset(0);
@@ -249,7 +256,6 @@ export default function MemberApp(props: MemberAppProps) {
   }
   function navPick(key: NavKey) {
     if (key === 'home') goHome();
-    else if (key === 'search') startByCoach('', null, ['home']);
     else jump(NAV_ITEMS.find((n) => n.key === key)!.screen, 'fwd', ['home']);
   }
   const goMine = () => (screen === 'done' ? jump('mine', 'fwd', ['home']) : go('mine'));
@@ -295,6 +301,17 @@ export default function MemberApp(props: MemberAppProps) {
           ? '尚未開放預約'
           : payment?.reason ?? null;
   const cantBook = busy || !selSession || !!selDisabledReason || !payment?.pay;
+  // touching the slider while it's still locked: shake it, and scroll to + flash whatever is still missing
+  const flagMissing = (wrap: HTMLElement) => {
+    const scr = wrap.closest('.coach-screen');
+    const missing = !selCoach ? scr?.querySelector<HTMLElement>('.empty') : !hasTime ? scr?.querySelector<HTMLElement>('.time-row') : null;
+    attention(wrap);
+    if (missing) {
+      missing.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      attention(missing);
+    }
+    navigator.vibrate?.(40);
+  };
 
   // ---------- favourites ----------
   const isFav = (id?: string) => !!id && favs.some((f) => f.id === id);
@@ -386,12 +403,13 @@ export default function MemberApp(props: MemberAppProps) {
   }
 
   const cls = `screen${dir === 'back' ? ' back' : ''}`;
-  const showNav = ['home', 'mine', 'fav', 'settings'].includes(screen);
-  const toastBottom = showNav ? 104 : screen === 'coach' ? 150 : screen === 'cafe' ? 108 : 28;
+  const showNav = ['home', 'calendar', 'mine', 'fav'].includes(screen) || (screen === 'cafe' && cafeNav) || (screen === 'profile' && profileNav);
+  const toastBottom = screen === 'cafe' ? (cafeNav ? 192 : 108) : showNav ? 104 : screen === 'coach' ? 150 : 28; // px above the safe area
 
   return (
     <div className="app">
       {screen === 'home' && renderHome()}
+      {screen === 'calendar' && <CalendarApp api={api} tz={tz} today={today} bookings={bookings} selected={calendarDate ?? today} onSelect={setCalendarDate} onOpen={openSession} onCancel={setCancelId} />}
       {screen === 'method' && renderMethod()}
       {screen === 'date' && renderDate()}
       {screen === 'time' && renderTime()}
@@ -399,17 +417,20 @@ export default function MemberApp(props: MemberAppProps) {
       {screen === 'done' && renderDone()}
       {screen === 'mine' && renderMine()}
       {screen === 'fav' && renderFav()}
-      {screen === 'settings' && renderSettings()}
-      {screen === 'cafe' && <CafeApp api={api} tz={tz} branchName={branch?.name ?? ''} isDark={isDark} onExit={goHome} flash={flash} />}
+      {screen === 'profile' && (
+        <ProfileApp api={api} tz={tz} branchName={branch?.name ?? ''} wallets={summary?.wallets ?? []} prefs={prefRows()} onNavVisible={setProfileNav} flash={flash} />
+      )}
+      {screen === 'cafe' && <CafeApp api={api} tz={tz} branchName={branch?.name ?? ''} isDark={isDark} onExit={goHome} onNavVisible={setCafeNav} flash={flash} />}
       {showNav && renderNav()}
       {cancelId && renderCancelSheet()}
       {photoView && renderPhotoView()}
       {entryPass && (
-        <EntryPass memberName={summary?.member?.name ?? '會員'} branchName={branch?.name ?? ''} seed={`${props.tenantId}:${props.memberId}`} onClose={() => setEntryPass(false)} />
+        <EntryPass memberName={summary?.member?.name ?? '會員'} branchName={branch?.name ?? ''} seed={`${props.tenantId}:${props.memberId}`} origin={entryPass} onClose={() => setEntryPass(null)} />
       )}
       <div aria-live="polite" role="status" className="sr-only">{toast?.msg}</div>
+      <Splash ready={!!branch && summary !== null && sessions !== null} />
       {toast && (
-        <div key={toast.id} className={`toast sheet${toast.error ? ' error' : ''}`} style={{ bottom: toastBottom }} aria-hidden="true">
+        <div key={toast.id} className={`toast sheet${toast.error ? ' error' : ''}`} style={{ bottom: `calc(${toastBottom}px + var(--sab))` }} aria-hidden="true">
           {toast.msg}
         </div>
       )}
@@ -421,9 +442,10 @@ export default function MemberApp(props: MemberAppProps) {
     const featured = homeFeatured();
     return (
       <div key={screenKey} className={`${cls} home-screen`}>
+        <HomeGeo />
         <MemberHud summary={summary} tz={tz} today={today} tenantName={branch?.tenantName ?? '雅典健身'} />
 
-        <nav className="home-tabs" aria-label="分類" style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', margin: '8px 20px 0', padding: 4, borderRadius: 999, background: 'var(--card)' }}>
+        <nav className="home-tabs" aria-label="分類" style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', margin: '10px 20px 0', padding: 4, borderRadius: 999, background: 'var(--card)' }}>
           <div className="ind" style={{ position: 'absolute', top: 4, left: 4, height: 34, width: 'calc((100% - 8px) / 4)', borderRadius: 999, background: 'var(--accent)', transform: `translateX(calc(${homeTab} * 100%))` }} />
           {HOME_TABS.map((label, i) => (
             <button
@@ -438,7 +460,7 @@ export default function MemberApp(props: MemberAppProps) {
           ))}
         </nav>
 
-        <div className="scroll stagger home-content" style={{ flex: 1, minHeight: 0, padding: '12px 0 110px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="scroll stagger home-content" style={{ flex: 1, minHeight: 0, padding: '12px 0 calc(110px + var(--sab))', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <form className="home-search"
             style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 20px' }}
             onSubmit={(e) => {
@@ -452,7 +474,11 @@ export default function MemberApp(props: MemberAppProps) {
               <input type="search" enterKeyHint="search" placeholder="搜尋課程或教練" value={homeQuery} onChange={(e) => setHomeQuery(e.target.value)} style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', fontSize: 15 }} />
               <span aria-hidden="true" style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)' }}><IconMic /></span>
             </label>
-            <button type="button" className="press entry-pass-btn" onClick={() => setEntryPass(true)} aria-label="入場 QR Code" style={{ width: 44, height: 44, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--accent)', color: 'var(--onAccent)', flex: '0 0 auto', boxShadow: '0 6px 14px var(--navShadow)' }}>
+            <button type="button" className="press entry-pass-btn" onClick={(e) => {
+                const b = e.currentTarget.getBoundingClientRect();
+                const a = e.currentTarget.closest('.app')!.getBoundingClientRect();
+                setEntryPass({ x: b.left + b.width / 2 - (a.left + a.width / 2), y: b.top + b.height / 2 - (a.top + a.height / 2) });
+              }} aria-label="入場 QR Code" style={{ width: 44, height: 44, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--accent)', color: 'var(--onAccent)', flex: '0 0 auto', boxShadow: '0 6px 14px var(--navShadow)' }}>
               <IconQr />
             </button>
           </form>
@@ -461,25 +487,24 @@ export default function MemberApp(props: MemberAppProps) {
           <div className="featured-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '0 24px' }}>
               <h2 className="serif" style={{ fontSize: 17, fontWeight: 700 }}>{featured.title}</h2>
-              {featured.items.length > 1 && <span className="muted" style={{ fontSize: 13 }}>左右滑動</span>}
             </div>
             {sessions === null ? (
-              <div style={{ display: 'flex', gap: 10, padding: '0 20px' }}>
-                {[220, 160, 130].map((w) => <div key={w} className="skeleton" style={{ flex: `0 0 ${w}px`, height: 112, borderRadius: 22 }} />)}
+              <div style={{ display: 'flex', gap: 6, margin: '0 20px', overflow: 'hidden' }}>
+                {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ flex: '0 0 160px', height: 112, borderRadius: 22 }} />)}
               </div>
             ) : featured.items.length === 0 ? (
               <div style={{ margin: '0 20px', padding: '22px 20px', borderRadius: 24, background: 'var(--card)', fontSize: 14, lineHeight: 1.6 }} className="muted">
                 {featured.empty}
               </div>
             ) : (
-              <div className="hscroll featured-carousel" style={{ display: 'flex', gap: 10, padding: '0 20px' }}>
+              <div ref={idleNudge} className="hscroll featured-carousel" style={{ display: 'flex', gap: 6, margin: '0 20px' }}>
                 {featured.items.map((it, i) => {
-                  const tone = i % 3;
-                  const bg = tone === 0 ? 'var(--hero)' : tone === 1 ? 'var(--accent)' : 'var(--soft)';
-                  const fg = tone === 0 ? 'var(--onHero)' : tone === 1 ? 'var(--onAccent)' : 'var(--text)';
+                  const dark = i % 2 === 0;
+                  const bg = dark ? 'var(--hero)' : 'var(--accent)';
+                  const fg = dark ? 'var(--onHero)' : 'var(--onAccent)';
                   return (
-                    <button key={it.key} className="press snap featured-card" onClick={it.onClick} style={{ flex: `0 0 ${i === 0 ? 220 : i === 1 ? 160 : 140}px`, height: 112, borderRadius: 22, background: bg, color: fg, position: 'relative', overflow: 'hidden', textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '12px 14px' }}>
-                      <span className="breathe" aria-hidden="true" style={{ position: 'absolute', right: -24, top: -24, width: 120, height: 120, borderRadius: '50%', border: `1px solid ${tone === 2 ? 'var(--line)' : 'var(--ringSoft)'}` }} />
+                    <button key={it.key} className="press snap featured-card" onClick={it.onClick} style={{ flex: '0 0 160px', height: 112, borderRadius: 22, background: bg, color: fg, position: 'relative', overflow: 'hidden', textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '12px 14px' }}>
+                      <span aria-hidden="true" style={{ position: 'absolute', right: -24, top: -24, width: 120, height: 120, borderRadius: '50%', border: '1px solid var(--ringSoft)' }} />
                       <span aria-hidden="true" style={{ position: 'absolute', right: 14, top: 14, fontSize: 12, letterSpacing: '.14em', opacity: 0.7, maxWidth: '70%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.en}</span>
                       {it.badge && <span style={{ position: 'absolute', left: 14, top: 12, fontSize: 11, padding: '4px 10px', borderRadius: 999, background: 'rgba(247,244,237,.18)' }}>{it.badge}</span>}
                       <span className="serif" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>{it.name}</span>
@@ -622,7 +647,7 @@ export default function MemberApp(props: MemberAppProps) {
     }
     const coachName = mode === 'coach' && selCoach ? selCoach.name : null;
     return (
-      <div key={screenKey} className={`${cls} date-screen`} style={{ padding: '0 20px 28px' }}>
+      <div key={screenKey} className={`${cls} date-screen`} style={{ padding: '0 20px calc(28px + var(--sab))' }}>
         <div className="topbar">
           <BackBtn onClick={back} />
           <span className="muted" style={{ fontSize: 13 }}>{mode === 'coach' ? coachName ?? '' : 'STEP 2 / 4'}</span>
@@ -665,7 +690,7 @@ export default function MemberApp(props: MemberAppProps) {
     const selSlot = groups.flatMap((g) => g.slots).find((s) => s.time === slot);
     const canNext = !!selSlot && !selSlot.full && !selSlot.notOpen && !selSlot.booked;
     return (
-      <div key={screenKey} className={`${cls} time-screen`} style={{ padding: '0 20px 28px' }}>
+      <div key={screenKey} className={`${cls} time-screen`} style={{ padding: '0 20px calc(28px + var(--sab))' }}>
         <div className="topbar">
           <BackBtn onClick={back} />
           <span className="muted" style={{ fontSize: 13 }}>{mode === 'coach' ? selCoach?.name ?? '' : 'STEP 3 / 4'}</span>
@@ -791,7 +816,7 @@ export default function MemberApp(props: MemberAppProps) {
                   src={selPhotos?.photoUrl}
                   alt=""
                   className="coach-hero-photo"
-                  fallback={<span className="serif breathe" aria-hidden="true" style={{ position: 'absolute', right: -6, top: -34, fontSize: 180, fontWeight: 700, lineHeight: 1, opacity: 0.12 }}>{selCoach.name.charAt(0)}</span>}
+                  fallback={<span className="serif" aria-hidden="true" style={{ position: 'absolute', right: -6, top: -34, fontSize: 180, fontWeight: 700, lineHeight: 1, opacity: 0.12 }}>{selCoach.name.charAt(0)}</span>}
                 />
                 {selPhotos?.photoUrl && <span className="coach-hero-fade" aria-hidden="true" />}
                 {selPhotos?.photoUrl && (
@@ -839,7 +864,7 @@ export default function MemberApp(props: MemberAppProps) {
               </div>
 
               <div className="booking-info" style={{ margin: '0 20px', borderRadius: 24, background: 'var(--card)', display: 'flex', flexDirection: 'column' }}>
-                <InfoRow icon={<IconClock size={20} />} label="時間" value={whenLabel} action={<button className="press" onClick={pickTimeForCoach} style={{ fontSize: 14, fontWeight: 500, color: 'var(--accentDeep)', padding: '8px 12px', borderRadius: 999, background: 'var(--soft)', whiteSpace: 'nowrap' }}>{hasTime ? '換時段' : '選時段'}</button>} />
+                <InfoRow className="time-row" icon={<IconClock size={20} />} label="時間" value={whenLabel} action={<button className="press time-pick-btn" onClick={pickTimeForCoach} style={{ fontSize: 14, fontWeight: 500, color: 'var(--accentDeep)', padding: '8px 12px', borderRadius: 999, background: 'var(--soft)', whiteSpace: 'nowrap' }}>{hasTime ? '換時段' : '選時段'}</button>} />
                 {selSession && <InfoRow icon={<IconClass />} label="課程" value={`${selSession.course} · ${selSession.category.name}`} sub={`${selSession.minutes} 分鐘 · ${selSession.room.name} · 剩 ${selSession.seatsLeft} / ${selSession.capacity} 位`} />}
                 <InfoRow icon={<IconPin />} label="場館" value={branch?.name ?? ''} />
                 {selSession && payment && <InfoRow icon={<IconTicket />} label="扣抵" value={payment.label} warn={!payment.pay} last />}
@@ -856,8 +881,8 @@ export default function MemberApp(props: MemberAppProps) {
           )}
         </div>
 
-        <div style={{ padding: '12px 20px 26px', background: 'var(--bg)', borderTop: '1px solid var(--lineSoft)', display: 'flex', flexDirection: 'column', gap: 8, flex: '0 0 auto' }}>
-          <label className="slide-wrap booking-slider" style={{ ['--v' as string]: slider } as CSSProperties}>
+        <div className="booking-confirm-bar" style={{ padding: '12px 20px calc(26px + var(--sab))', background: 'var(--bg)', borderTop: '1px solid var(--lineSoft)', display: 'flex', flexDirection: 'column', gap: 8, flex: '0 0 auto' }}>
+          <label className="slide-wrap booking-slider" style={{ ['--v' as string]: slider } as CSSProperties} onPointerDown={cantBook && !busy ? (e) => flagMissing(e.currentTarget) : undefined}>
             <span className="sr-only">滑動確定預約</span>
             <input
               className="slide"
@@ -933,7 +958,7 @@ export default function MemberApp(props: MemberAppProps) {
           <BackBtn onClick={back} />
           <h1 className="serif" style={{ fontSize: 22, fontWeight: 700 }}>我的預約</h1>
         </div>
-        <div className="scroll stagger my-bookings-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 20px 110px' }}>
+        <div className="scroll stagger my-bookings-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 20px calc(110px + var(--sab))' }}>
           {bookings === null && [0, 1].map((i) => <div key={i} className="skeleton" style={{ height: 136, borderRadius: 24 }} />)}
           {up.map((b) => {
             const d = localDateOf(b.session.startAt, tz);
@@ -962,7 +987,7 @@ export default function MemberApp(props: MemberAppProps) {
           })}
           {bookings !== null && up.length === 0 && (
             <div className="empty" style={{ marginTop: 40 }}>
-              <span className="breathe" style={{ width: 72, height: 72, borderRadius: '50%', background: 'var(--soft)', color: 'var(--accentDeep)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconCalendar /></span>
+              <span style={{ width: 72, height: 72, borderRadius: '50%', background: 'var(--soft)', color: 'var(--accentDeep)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconCalendar /></span>
               <span className="serif" style={{ fontSize: 20, fontWeight: 700, marginTop: 6 }}>還沒有預約</span>
               <span className="muted" style={{ fontSize: 14 }}>挑一堂課，開始這週的訓練。</span>
               <button className="press" onClick={() => go('method')} style={{ marginTop: 10, height: 52, padding: '0 26px', borderRadius: 999, background: 'var(--accent)', color: 'var(--onAccent)', fontWeight: 500 }}>立即預約</button>
@@ -996,7 +1021,7 @@ export default function MemberApp(props: MemberAppProps) {
     return (
       <div key={screenKey} className={`${cls} fav-screen`}>
         <div className="topbar" style={{ padding: '0 24px' }}><h1 className="serif" style={{ fontSize: 24, fontWeight: 700 }}>收藏的教練</h1></div>
-        <div className="scroll stagger" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 20px 110px' }}>
+        <div className="scroll stagger" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 20px calc(110px + var(--sab))' }}>
           {favs.map((f, i) => {
             const n = favs.length;
             const r = n === 1 ? '28px' : i === 0 ? '28px 28px 8px 8px' : i === n - 1 ? '8px 8px 28px 28px' : '8px';
@@ -1024,9 +1049,8 @@ export default function MemberApp(props: MemberAppProps) {
     );
   }
 
-  // ---------- settings ----------
-  function renderSettings() {
-    const ms = summary?.memberships ?? [];
+  // ---------- preferences (shown inside 會員檔案) ----------
+  function prefRows() {
     const rows: ReactNode[] = [];
     const themeNote = themeOverride === null ? '跟隨系統設定' : isDark ? '已開啟' : '已關閉';
     rows.push(
@@ -1055,64 +1079,20 @@ export default function MemberApp(props: MemberAppProps) {
         <button className="press switch" role="switch" aria-checked={remind} aria-label="課前提醒" onClick={() => { setRemind(!remind); save('athens.remind', !remind); }}><span className="ind" /></button>
       </div>,
     );
-    for (const m of ms) {
-      const price = priceLabel(m.monthlyPrice, m.planName, ' / 月');
-      rows.push(
-        <div key={m.id} style={{ minHeight: 76, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px', background: 'var(--card)' }}>
-          <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontSize: 16, fontWeight: 500 }}>會員方案</span>
-            <span className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
-              {m.planName} · {m.contractMonths ? `綁約 ${m.contractMonths} 個月` : '無綁約'} · {m.billingMode === 'RECURRING' ? '定期月扣' : '每月自行繳費'}
-              {price ? ` · ${price}` : ''}
-            </span>
-          </span>
-        </div>,
-      );
-    }
-    for (const w of summary?.wallets ?? []) {
-      const price = w.plan ? priceLabel(w.plan.price, w.plan.name) : null;
-      rows.push(
-        <div key={w.id} style={{ minHeight: 76, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px', background: 'var(--card)' }}>
-          <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontSize: 16, fontWeight: 500 }}>{w.name}</span>
-            <span className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
-              剩 {w.balance} 點 · {fmtDateShortOf(w.expiresAt)} 到期{w.plan ? ` · ${w.plan.name}${price ? ` ${price}` : ''}` : ''}
-            </span>
-          </span>
-        </div>,
-      );
-    }
-    rows.push(
-      <div key="me" style={{ minHeight: 76, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px', background: 'var(--card)' }}>
-        <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 16, fontWeight: 500 }}>{summary?.member?.name ?? '會員'}</span>
-          <span className="muted" style={{ fontSize: 13 }}>{summary?.member ? maskPhone(summary.member.phone) + ' · ' : ''}{branch?.name ?? ''}</span>
-        </span>
-      </div>,
-    );
-    return (
-      <div key={screenKey} className={`${cls} settings-screen`}>
-        <div className="topbar" style={{ padding: '0 24px' }}><h1 className="serif" style={{ fontSize: 24, fontWeight: 700 }}>設定</h1></div>
-        <div className="scroll stagger settings-list" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 20px 110px' }}>
-          {rows.map((r, i) => (
-            <div key={i} style={{ borderRadius: rows.length === 1 ? 28 : i === 0 ? '28px 28px 8px 8px' : i === rows.length - 1 ? '8px 8px 28px 28px' : 8, overflow: 'hidden' }}>{r}</div>
-          ))}
-        </div>
-      </div>
-    );
+    return rows;
   }
 
   // ---------- chrome ----------
   function renderNav() {
     const icons: Record<NavKey, (on: boolean) => ReactNode> = {
-      home: (on) => <IconHome filled={on} />,
-      search: () => <IconSearch />,
-      cafe: () => <IconCoffee size={22} />,
-      fav: (on) => <IconHeart filled={on} />,
-      settings: () => <IconSettings />,
+      home: (on) => <IconHome size={24} filled={on} />,
+      calendar: () => <IconCalendar size={24} />,
+      cafe: () => <IconCoffee size={24} />,
+      fav: (on) => <IconHeart size={24} filled={on} />,
+      profile: () => <IconIdCard size={24} />,
     };
     return (
-      <nav aria-label="主選單" className="bottom-nav" style={{ position: 'absolute', left: 12, right: 12, bottom: 14, height: 76, borderRadius: 28, background: 'var(--nav)', boxShadow: '0 10px 30px var(--navShadow)', display: 'grid', gridTemplateColumns: `repeat(${NAV_ITEMS.length}, minmax(0, 1fr))`, alignItems: 'center', zIndex: 10 }}>
+      <nav aria-label="主選單" className="bottom-nav" style={{ position: 'absolute', left: 12, right: 12, bottom: 'calc(14px + var(--sab))', height: 76, borderRadius: 28, background: 'var(--nav)', boxShadow: '0 10px 30px var(--navShadow)', display: 'grid', gridTemplateColumns: `repeat(${NAV_ITEMS.length}, minmax(0, 1fr))`, alignItems: 'center', zIndex: 10 }}>
         {NAV_ITEMS.map(({ key, label, screen: target }) => {
           const on = screen === target;
           return (
@@ -1150,7 +1130,7 @@ export default function MemberApp(props: MemberAppProps) {
     const cancelOk = cancelTyped.trim() === CANCEL_PHRASE;
     return (
       <div className="sheet-bg cancel-booking-sheet" onClick={(e) => e.target === e.currentTarget && !cancelBusy && setCancelId(null)}>
-        <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="cancel-title" style={{ width: '100%', padding: '26px 22px 30px', borderRadius: '28px 28px 0 0', background: 'var(--bg)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="cancel-title" style={{ width: '100%', padding: '26px 22px calc(30px + var(--sab))', borderRadius: '28px 28px 0 0', background: 'var(--bg)', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <span id="cancel-title" className="serif" style={{ fontSize: 22, fontWeight: 700 }}>確定要取消這堂課？</span>
           <span className="muted" style={{ fontSize: 14, lineHeight: 1.6 }}>
             {fmtDate(d)} {localTimeOf(b.session.startAt, tz)} · {b.session.coach.name} · {b.session.course}。取消後名額會釋出，{b.paymentSource === 'WALLET' ? '點數' : '堂數'}會退回你的{b.paymentSource === 'WALLET' ? '帳戶' : '方案'}。
@@ -1188,10 +1168,6 @@ export default function MemberApp(props: MemberAppProps) {
       </div>
     );
   }
-}
-
-function maskPhone(p: string) {
-  return p.length >= 7 ? `${p.slice(0, 4)}***${p.slice(-3)}` : p;
 }
 
 /** <img> that renders `fallback` when there is no src or the file fails to load. Remount it (key) per subject. */
@@ -1242,9 +1218,9 @@ function MethodCard({ name, radius, icon, title, sub, onClick }: { name: string;
   );
 }
 
-function InfoRow({ icon, label, value, sub, action, warn, last }: { icon: ReactNode; label: string; value: string; sub?: string; action?: ReactNode; warn?: boolean; last?: boolean }) {
+function InfoRow({ icon, label, value, sub, action, warn, last, className }: { icon: ReactNode; label: string; value: string; sub?: string; action?: ReactNode; warn?: boolean; last?: boolean; className?: string }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px', borderBottom: last ? 'none' : '1px solid var(--lineSoft)' }}>
+    <div className={className} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px', borderBottom: last ? 'none' : '1px solid var(--lineSoft)' }}>
       <span style={{ color: 'var(--accentDeep)', display: 'flex', flex: '0 0 auto' }}>{icon}</span>
       <span className="muted" style={{ fontSize: 14, width: 40, flex: '0 0 auto' }}>{label}</span>
       <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -1254,4 +1230,39 @@ function InfoRow({ icon, label, value, sub, action, warn, last }: { icon: ReactN
       {action}
     </div>
   );
+}
+
+/** (re)start the one-shot `.attn` animation on an element (see globals.css) */
+function attention(el: HTMLElement) {
+  el.classList.remove('attn');
+  void el.offsetWidth; // restart the animation even if it's mid-flight
+  el.classList.add('attn');
+  const done = (e: AnimationEvent) => {
+    if (e.target !== el) return; // ignore children's animations bubbling up
+    el.classList.remove('attn');
+    el.removeEventListener('animationend', done);
+  };
+  el.addEventListener('animationend', done);
+}
+
+/**
+ * Featured carousel hint: while it sits untouched at the start for 3s, the cards glide left and
+ * spring back, once every 5s (CSS `.featured-carousel.nudge`). Any touch, wheel or scroll stops it and
+ * restarts the 3s wait; once scrolled away from the start it stays still.
+ */
+function idleNudge(el: HTMLDivElement | null) {
+  if (!el) return;
+  let timer = 0;
+  const wake = () => {
+    el.classList.remove('nudge');
+    clearTimeout(timer);
+    timer = window.setTimeout(() => el.scrollLeft <= 2 && el.classList.add('nudge'), 3000);
+  };
+  const events = ['pointerdown', 'touchstart', 'wheel', 'scroll'] as const;
+  events.forEach((e) => el.addEventListener(e, wake, { passive: true }));
+  wake();
+  return () => {
+    clearTimeout(timer);
+    events.forEach((e) => el.removeEventListener(e, wake));
+  };
 }
