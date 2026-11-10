@@ -40,7 +40,7 @@ athens-gym-saas/
 | 範圍 | 資料表 |
 |---|---|
 | 組織 | `tenant_group`（集團，選填，目前未使用）、`tenant`、`branch`、`tenant_settings`、`branch_settings`、`role`、`staff`、`staff_branch` |
-| 教練／場地 | `coach`（`type`：`STAFF` 場管／`FREELANCE` 自由）、`coach_branch`、`coach_course_category`（可教類別）、`coach_shift`（值班）、`room`（`tier`：`OPEN`／`VIP`，`capacity`） |
+| 教練／場地 | `coach`（`type`：`STAFF` 館內常駐／`FREELANCE` 自由教練）、`coach_branch`、`coach_course_category`（可教類別）、`coach_shift`（值班）、`room`（`tier`：`OPEN`／`VIP`，`capacity`） |
 | 課程 | `course_category`、`course`（`GROUP`／`PRIVATE`）、`course_price`（課程 × 教室等級）、`session`（`capacity`、`booked_count`、`min_size`、`status`、`series_id`、`publish_at`、`booking_open_at`） |
 | 會員／儲值 | `member`（手機在同一 tenant 內唯一）、`ticket_type`（點數種類，可限定類別）、`ticket_plan`（規格書中的 *plan*：販售的點數方案）、`member_wallet`（餘額、到期日）、`wallet_transaction`（點數異動帳） |
 | 月費方案 | `pass_plan`（月費、綁約月數、預設 `billing_mode`）、`plan_entitlement`（方案 × 類別 × 每月堂數，`per_month` 為 NULL = 無限）、`plan_addon`／`membership_addon`（自由配加購）、`membership`（合約起訖、狀態、實際 `billing_mode`、`paid_through`）、`membership_usage`（每月額度計數） |
@@ -211,10 +211,46 @@ pnpm test
 
 ## 已知缺口／假設
 
-- 驗證只是 header stub；尚無登入、權限（`role.permissions`）未實際檢查（僅檢查員工是否屬於該分館）。
+- 驗證仍是 header stub，尚無正式登入。新銷售工作區在後端檢查 `sales.workspace`／`sales.approve`、分館與名單負責人；這不能取代正式的登入憑證驗證，正式部署前必須換成 session／JWT 並移除示範身份入口。
 - 私人課（1對1 / 1對多）目前只有「可選教練」查詢與 `course_price` 資料；「會員選教練＋教室後建立私人課並付款」流程尚未實作。
 - 月費方案的單堂營收分攤規則未定，核銷時 `amount` 為 NULL。
 - 自由配月費與加購價格／堂數、點數方案價、1對1 價格皆為**暫定值**（見示範資料）；瑜伽館自由配的基本無限類別（墊上瑜伽）為假設。`course_price`（1對1 一般/VIP）沒有名稱欄位，暫定標記只在 seed 註解；會員端目前也不顯示這些價格。
 - 會員端「依教練」的確認頁以**該時段實際開課的課程與其教練**為準：`/available-coaches` 會排除當下已有課的教練，是給之後「私人課選教練」用的，和團課的授課教練互斥，所以團課流程沒有用它；私人課（選教練＋教室再付款）流程尚未實作。
 - 設計稿確認頁的「備註」欄位沒有對應的資料欄位，暫不提供；「課前提醒」開關只記在瀏覽器，推播尚未實作；「館內點餐」為第二階段；首頁搜尋列的麥克風圖示僅為裝飾。
 - 金流、自動扣款、`paid_through` 的更新流程不在本切片範圍。
+
+## 銷售與主管工作區（5008）
+
+### 共用導覽與搜尋元件
+
+導覽採用 `PillNavContent.tsx` 與 `pill-nav.css`：Sales／主管以橫向膠囊呈現，Staff 保留分組側欄。借用圓形底色上升、文字交替與輕微 logo 回饋的概念，沿用雅典色票與既有路由，不引入 GSAP／React Router，也不新增對客頁的內部入口。hover 僅限精準指標，鍵盤焦點與當前頁保持清楚標示，減少動態效果設定會停用過場；原本雙擊 logo 後滑動的機制不變。
+
+全站現有下拉選單統一使用 `apps/web/app/components/SearchSelect.tsx`：保留原本的 `option`／`optgroup`、資料 ID、受控或非受控值、FormData、required、disabled 與表單重設行為，畫面不使用瀏覽器原生下拉面板。涵蓋 staff 排課／代約／角色／商品及 sales、主管與對客簽約頁；會員端原本的卡片、日期、時段按鈕維持不變。新增下拉選單也應使用此元件。
+
+支援中文片段、非連續文字、姓名＋電話多詞、全半形／大小寫、有限的英文拼字容錯。只允許選取已有選項，不將搜尋文字寫入正式欄位。選單使用全域品牌色票，包含深色主題；支援方向鍵、Enter、Escape、Tab、中文輸入法、防裁切浮層與行動裝置可視高度。查詢不擴大後端資料權限。
+
+搜尋測試：在 `apps/web` 執行 `../api/node_modules/.bin/ts-node --compiler-options '{"module":"CommonJS","moduleResolution":"node","esModuleInterop":true}' app/components/selectSearch.test.ts`。
+
+- 銷售對客頁：<http://localhost:5008/sales>；內部作業：<http://localhost:5008/sales/internal>
+- 主管對客頁：<http://localhost:5008/manager/presentation>；內部作業：<http://localhost:5008/manager>
+- 獨立入口總覽：<http://localhost:5008/workspaces>
+
+使用平板橫式雙欄／卡片配置。對客頁僅顯示品牌、方案與合約，不顯示內部入口或區域名稱。先於 400 毫秒內連點兩下頁首 A 標誌，再於 4.3 秒內開始滑動 header：不論在對客頁或內部頁，向左、向右皆切換至另一頁，進出場方向跟隨實際手勢；逾時須重新連點兩下。支援觸控、滑鼠拖曳與觸控板水平捲動，鍵盤使用者可連續啟用標誌兩次後使用左右方向鍵。垂直捲動不切頁，短距離手勢回彈，尊重減少動態效果設定。翻頁露出的區域顯示奶茶咖啡色 A logo 過渡底圖，不再露出純白間隙。
+
+兩區為獨立路由；同分頁切換時保留方案、名單、優惠、簽署人與手寫筆跡，只存在記憶體，不寫入 localStorage，重新整理即清除未提交草稿。其他未儲存表單會先確認離開。內部作業提供名單、服務客戶、續約追蹤、TO 申請及收件夾；主管另有館內數據與 TO 審核。隱藏手勢並非權限機制，所有讀寫仍由 API 檢查角色、分館與名單負責人；既有 header 驗證 stub 仍僅供本機開發。
+
+手勢邏輯測試：在 `apps/web` 執行 `../api/node_modules/.bin/ts-node --compiler-options '{"module":"CommonJS","moduleResolution":"node","esModuleInterop":true}' app/sales/headerGesture.test.ts`。
+
+本機初始化（不重設既有資料）：在 `apps/api` 執行 `npx prisma generate`、`npx prisma migrate deploy`，再執行 `npx ts-node --transpile-only prisma/seed-sales.ts`，新增兩個示範身份及角色。開發模式 `/sales` 預設 staff `11111111-1111-4111-8111-1111111111c2`，`/manager` 預設 `11111111-1111-4111-8111-1111111111c3`；可用 `?tenant=…&branch=…&staff=…` 指定工作區。生產模式不自動選用這兩個示範身份。
+
+流程與限制：
+
+- 名單 = 未成交；狀態為未預約、未參觀、追蹤中。完成簽約後才轉為成交客戶，保留入館、GFP／InBody 與追蹤紀錄。同館同電話不可重複建檔。
+- 專員只看自己的名單、申請及成交客戶；主管可看本館。既有 POS 客戶依原銷售員／分館顯示，可建立服務追蹤檔案。
+- TO 依序為待審核、已核准／未核准、已使用；不可自我審核。核准綁定名單、方案、申請人及價格，單次使用。方案原價變更後須重新申請，未核准不可簽優惠價。
+- 簽約存入不可編輯的條款、簽名向量、約定月費及審核快照，並建立會籍；会员摘要顯示約定月費。未發布方案條款時不能簽署。此操作不收款、不更新 `paid_through`，也不新增 POS 營收。
+- 合約副本可檢視、列印／另存 PDF。既有種子合約為範本，正式使用前需由團隊核定條款（含優惠價與原條款的適用關係）；目前不是有電子憑證／身分核驗的正式電子簽章服務。
+- 附件只接受每份 2 MiB 以內的 PDF、PNG、JPEG，保存在資料庫，下載需通過名單存取權限，不提供公開附件 URL。正式部署尚須資料保存政策、備份與健康資料保護配置。
+- 續約追蹤包含今日起一個日曆月內到期的有效／暫停會籍。館內監測採本館紀錄，每 20 秒更新；目前在館人數不計超過 4 小時未離館的紀錄。簽約件數與 POS 實收分開計算。
+
+測試：`cd apps/api && npm test`。`test/sales.e2e-spec.ts` 使用獨立測試租戶，覆蓋身份隔離、附件大小與下載、TO 審核／拒絕、簽名驗證、併發成交、月費快照、續約邊界與既有客戶追蹤。
