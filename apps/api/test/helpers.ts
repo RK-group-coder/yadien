@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { AppModule } from '../src/app.module';
@@ -16,9 +17,10 @@ export interface TestApp {
   close(): Promise<void>;
 }
 
-export async function startApp(): Promise<TestApp> {
+export async function startApp(jsonLimit?: string): Promise<TestApp> {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = mod.createNestApplication({ logger: ['error'] });
+  const app = mod.createNestApplication<NestExpressApplication>({ logger: ['error'] });
+  if (jsonLimit) app.useBodyParser('json', { limit: jsonLimit });
   await app.listen(0, '127.0.0.1');
   const addr = app.getHttpServer().address();
   return {
@@ -36,7 +38,7 @@ export interface Caller {
 
 export async function api(
   t: TestApp,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH',
   path: string,
   who: Caller,
   body?: unknown,

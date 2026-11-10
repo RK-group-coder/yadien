@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { normalizeBranchName } from '../common/branch';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { notFound } from '../common/errors';
@@ -30,7 +31,7 @@ export class CatalogService {
     const s = await this.settings.effective(tenantId, branchId);
     return {
       id: b.id,
-      name: b.name,
+      name: normalizeBranchName(b.name, b.tenant.name),
       tenantName: b.tenant.name,
       timezone: s.timezone,
       bookingOpenDays: s.bookingOpenDays,

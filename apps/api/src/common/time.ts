@@ -34,3 +34,8 @@ export function zonedInstant(date: string, time: string, timeZone: string): Date
   const naive = new Date(`${date}T${time}:00Z`);
   return addMinutes(naive, -offsetMinutes(naive, timeZone));
 }
+
+/** A real calendar date 'YYYY-MM-DD' (rejects 2026-02-31, which Date.parse would roll over). */
+export function isYmd(v: unknown): v is string {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+}

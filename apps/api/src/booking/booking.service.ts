@@ -2,8 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { Booking, Prisma } from '@prisma/client';
 import { PrismaService, Tx, TX_OPTIONS } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { VisitsService } from '../visits/visits.service';
 import { conflict, notFound, paymentRequired, badRequest } from '../common/errors';
 import { addHours, dateOnly, localDate, quotaPeriod } from '../common/time';
+import { bookingClosesAt } from '../common/prefs';
+
+/** A redemption from this long before class until it ends counts as the member entering the branch. */
+const CLASS_ENTRY_WINDOW_MS = 2 * 3_600_000;
 
 export interface BookInput {
   sessionId: string;
@@ -31,6 +36,7 @@ export class BookingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    private readonly visits: VisitsService,
   ) {}
 
   /**
@@ -80,7 +86,11 @@ export class BookingService {
     if (!session || session.publishAt > now) throw notFound('SESSION_NOT_FOUND');
     if (session.status !== 'NORMAL') throw conflict('SESSION_CANCELLED');
     if (now < session.bookingOpenAt) throw conflict('BOOKING_NOT_OPEN', `Booking opens at ${session.bookingOpenAt.toISOString()}`);
-    if (now >= session.startAt) throw conflict('SESSION_STARTED');
+    // 最晚自行預約時間 (系統設定): until start (default), until the class ends, or N minutes before start
+    const prefs = await this.settings.prefs(tenantId, tx);
+    if (now >= bookingClosesAt(prefs, session.startAt, session.minutes)) {
+      throw conflict(prefs.bookingCutoff.mode === 'START' ? 'SESSION_STARTED' : 'BOOKING_CLOSED');
+    }
 
     const member = await tx.member.findFirst({ where: { id: memberId, tenantId }, select: { status: true } });
     if (!member) throw notFound('MEMBER_NOT_FOUND');
@@ -204,9 +214,18 @@ export class BookingService {
 
   /** Member cancels their own booking. Allowed until `cancel_deadline_hours` before start. */
   async cancelByMember(tenantId: string, memberId: string, bookingId: string): Promise<Booking> {
+    return this.cancelBooking(tenantId, bookingId, { memberId, reason: 'MEMBER_CANCELLED' });
+  }
+
+  /** 後台取消預約: no cancel deadline (the counter decides), credit refunded as usual. */
+  async cancelByStaff(tenantId: string, bookingId: string): Promise<Booking> {
+    return this.cancelBooking(tenantId, bookingId, { reason: 'STAFF_CANCELLED', bypassDeadline: true });
+  }
+
+  private async cancelBooking(tenantId: string, bookingId: string, o: { memberId?: string; reason: string; bypassDeadline?: boolean }): Promise<Booking> {
     return this.prisma.db.$transaction(async (tx) => {
       const b = await tx.booking.findFirst({
-        where: { id: bookingId, tenantId, memberId },
+        where: { id: bookingId, tenantId, ...(o.memberId ? { memberId: o.memberId } : {}) },
         include: { session: { select: { startAt: true, branchId: true } } },
       });
       if (!b) throw notFound('BOOKING_NOT_FOUND');
@@ -214,14 +233,14 @@ export class BookingService {
       if (b.status !== 'BOOKED') throw conflict('NOT_CANCELLABLE');
 
       const { cancelDeadlineHours } = await this.settings.effective(tenantId, b.session.branchId, tx);
-      if (new Date() > addHours(b.session.startAt, -cancelDeadlineHours)) {
+      if (!o.bypassDeadline && new Date() > addHours(b.session.startAt, -cancelDeadlineHours)) {
         throw conflict('CANCEL_DEADLINE_PASSED', `Cancellation closes ${cancelDeadlineHours}h before start`);
       }
 
       // Conditional transition guards against a concurrent cancel refunding twice.
       const flipped = await tx.booking.updateMany({
         where: { id: b.id, tenantId, status: 'BOOKED' },
-        data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'MEMBER_CANCELLED' },
+        data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: o.reason },
       });
       if (flipped.count === 0) {
         return (await tx.booking.findFirst({ where: { id: b.id, tenantId } }))!;
@@ -235,11 +254,11 @@ export class BookingService {
   }
 
   /** 停課: staff cancels the whole session; every live booking is cancelled and refunded. */
-  async cancelSession(tenantId: string, sessionId: string): Promise<{ sessionId: string; refunded: number }> {
+  async cancelSession(tenantId: string, sessionId: string, reason: 'STAFF' | 'AUTO_MIN_SIZE' = 'STAFF'): Promise<{ sessionId: string; refunded: number }> {
     return this.prisma.db.$transaction(async (tx) => {
       // Locks the session row: in-flight bookers finish first, later ones see CANCELLED.
       const s = await tx.$queryRaw<{ id: string }[]>`
-        UPDATE "session" SET status = 'CANCELLED', cancelled_at = now(), booked_count = 0
+        UPDATE "session" SET status = 'CANCELLED', cancelled_at = now(), booked_count = 0, cancel_reason = ${reason}
         WHERE id = ${sessionId}::uuid AND tenant_id = ${tenantId}::uuid AND status = 'NORMAL'
         RETURNING id`;
       if (s.length === 0) {
@@ -260,12 +279,12 @@ export class BookingService {
 
   /** 核銷: mark attended and recognise revenue (wallet credits carry a unit value). */
   async redeem(tenantId: string, staffId: string, bookingId: string) {
-    return this.prisma.db.$transaction(async (tx) => {
-      const b = await tx.booking.findFirst({ where: { id: bookingId, tenantId }, include: { wallet: true } });
+    const r = await this.prisma.db.$transaction(async (tx) => {
+      const b = await tx.booking.findFirst({ where: { id: bookingId, tenantId }, include: { wallet: true, session: { select: { startAt: true, minutes: true } } } });
       if (!b) throw notFound('BOOKING_NOT_FOUND');
       const flipped = await tx.booking.updateMany({ where: { id: b.id, tenantId, status: 'BOOKED' }, data: { status: 'REDEEMED' } });
       if (flipped.count === 0) throw conflict('NOT_REDEEMABLE');
-      return tx.redemption.create({
+      const redemption = await tx.redemption.create({
         data: {
           tenantId,
           branchId: b.branchId,
@@ -275,7 +294,13 @@ export class BookingService {
           amount: b.wallet?.unitValue ?? null,
         },
       });
+      const now = Date.now();
+      const here = now >= b.session.startAt.getTime() - CLASS_ENTRY_WINDOW_MS && now <= b.session.startAt.getTime() + b.session.minutes * 60_000;
+      return { redemption, memberId: b.memberId, here };
     }, TX_OPTIONS);
+    // 報到 around class time means the member is in the building: count it in 流量統計 (outside the transaction, best effort).
+    if (r.here) await this.visits.recordClassEntry(tenantId, r.redemption.branchId, r.memberId, staffId);
+    return r.redemption;
   }
 
   private async refundCredit(tx: Tx, c: CreditRef) {

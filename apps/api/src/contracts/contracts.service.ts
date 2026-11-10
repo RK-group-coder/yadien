@@ -3,9 +3,10 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError, badRequest, conflict, notFound } from '../common/errors';
 import { dateOnly } from '../common/time';
+import { CONTRACT_FIELDS, validateContractFields } from './contract-template';
 
-/** Staff need one of these permissions to publish contract terms. */
-const MANAGE = ['*', 'contracts.manage'];
+/** Contract administrators and sales managers may publish; sales specialists cannot. */
+const MANAGE = ['*', 'contracts.manage', 'sales.approve'];
 const TITLE_MAX = 80;
 const BODY_MAX = 20_000;
 
@@ -42,6 +43,8 @@ export class ContractsService {
     if (!text || text.length > BODY_MAX) throw badRequest('INVALID_INPUT', `body must be 1..${BODY_MAX} characters`);
     const passPlanId = body?.passPlanId ?? null;
     if (passPlanId !== null && typeof passPlanId !== 'string') throw badRequest('INVALID_INPUT', 'passPlanId must be a UUID or null');
+    validateContractFields(title + '\n' + text);
+    if (!passPlanId && /\{\{/.test(title + text)) throw badRequest('INVALID_CONTRACT_FIELD', '會員規章不支援個別簽約欄位，請在方案合約中使用。');
     return { passPlanId, title, body: text };
   }
 
@@ -70,7 +73,7 @@ export class ContractsService {
    */
   async profile(tenantId: string, memberId: string) {
     const db = this.prisma.db;
-    const [member, memberships] = await Promise.all([
+    const [member, memberships, agreements] = await Promise.all([
       db.member.findFirst({ where: { id: memberId, tenantId }, select: { id: true, name: true, phone: true, status: true, createdAt: true } }),
       db.membership.findMany({
         where: { tenantId, memberId },
@@ -79,6 +82,10 @@ export class ContractsService {
           passPlan: { select: { id: true, name: true, code: true, monthlyPrice: true, contractMonths: true } },
           contractVersion: { select: VERSION_SELECT },
         },
+      }),
+      db.salesAgreement.findMany({
+        where: { tenantId, memberId },
+        select: { id: true, membershipId: true, title: true, terms: true, signature: true, signerName: true, signedAt: true, planName: true },
       }),
     ]);
     if (!member) throw notFound('MEMBER_NOT_FOUND');
@@ -89,16 +96,18 @@ export class ContractsService {
       memberships: memberships.map((m) => {
         const current = latest.get(m.passPlanId) ?? null;
         const terms = m.contractVersion ?? current;
+        const signed = agreements.find(a => a.membershipId === m.id);
         return {
           id: m.id,
           status: m.status,
-          plan: m.passPlan,
+          plan: { ...m.passPlan, name: signed?.planName ?? m.passPlan.name, monthlyPrice: m.agreedMonthlyPrice ?? m.passPlan.monthlyPrice },
           contractStart: dateOnly(m.contractStart),
           contractEnd: m.contractEnd ? dateOnly(m.contractEnd) : null,
           billingMode: m.billingMode,
           paidThrough: m.paidThrough ? dateOnly(m.paidThrough) : null,
-          signedAt: m.contractSignedAt,
-          contract: terms ? this.view(terms) : null,
+          signedAt: signed?.signedAt ?? m.contractSignedAt,
+          contract: terms ? { ...this.view(terms), ...(signed ? { title: signed.title, body: signed.terms } : {}) } : null,
+          signedCopy: signed ? { id: signed.id, signerName: signed.signerName, signature: signed.signature, signedAt: signed.signedAt } : null,
           // a newer version exists than the one signed (it applies to new sign-ups, not this membership)
           newerVersion: m.contractVersion && current && current.version > m.contractVersion.version ? current.version : null,
         };
@@ -137,6 +146,7 @@ export class ContractsService {
     };
     return {
       canEdit,
+      fields: CONTRACT_FIELDS,
       scopes: [{ passPlan: null, ...scope(null) }, ...plans.map((p) => ({ passPlan: p, ...scope(p.id) }))],
     };
   }
@@ -150,7 +160,7 @@ export class ContractsService {
 
   /** Publish new terms for a scope as version + 1. Existing signing records keep pointing at their version. */
   async publish(tenantId: string, staffId: string, input: PublishInput) {
-    if (!(await this.canManage(tenantId, staffId))) throw new AppError(403, 'FORBIDDEN', 'contracts.manage permission required');
+    if (!(await this.canManage(tenantId, staffId))) throw new AppError(403, 'FORBIDDEN', 'contract management permission required');
     const db = this.prisma.db;
     if (input.passPlanId) {
       const plan = await db.passPlan.findFirst({ where: { id: input.passPlanId, tenantId }, select: { id: true } });

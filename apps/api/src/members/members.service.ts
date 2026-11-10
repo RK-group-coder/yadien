@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { normalizeBranchName } from '../common/branch';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_SETTINGS, EffectiveSettings, SettingsService } from '../settings/settings.service';
 import { addHours, dateOnly, localDate, quotaPeriod } from '../common/time';
@@ -124,7 +125,7 @@ export class MembersService {
           id: m.id,
           planName: m.passPlan.name,
           planCode: m.passPlan.code,
-          monthlyPrice: m.passPlan.monthlyPrice,
+          monthlyPrice: m.agreedMonthlyPrice ?? m.passPlan.monthlyPrice,
           contractMonths: m.passPlan.contractMonths,
           billingMode: m.billingMode,
           contractStart: dateOnly(m.contractStart),
@@ -211,7 +212,7 @@ export class MembersService {
           category: s.course.category,
           coach: s.coach,
           room: s.room,
-          branch: { id: s.branchId, name: s.branch.name },
+          branch: { id: s.branchId, name: normalizeBranchName(s.branch.name) },
         },
       };
     };

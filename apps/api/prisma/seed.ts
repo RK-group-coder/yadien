@@ -12,19 +12,12 @@
 import 'dotenv/config';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { seedContracts, type PlanForContract } from './contract-templates';
+import { IDS } from './seed-ids';
+import { seedDemoPlans, seedMarketingDemo, seedPosDemo, seedTraffic } from './seed-traffic';
 
 const prisma = new PrismaClient();
 
-export const IDS = {
-  bodyTenant: '11111111-1111-4111-8111-111111111111',
-  bodyBranch: '11111111-1111-4111-8111-1111111111b1',
-  bodyMember: '11111111-1111-4111-8111-1111111111a1',
-  bodyStaff: '11111111-1111-4111-8111-1111111111c1',
-  yogaTenant: '22222222-2222-4222-8222-222222222222',
-  yogaBranch: '22222222-2222-4222-8222-2222222222b1',
-  yogaMember: '22222222-2222-4222-8222-2222222222a1',
-  yogaStaff: '22222222-2222-4222-8222-2222222222c1',
-};
+export { IDS };
 
 const TZ_OFFSET_H = 8; // Asia/Taipei, no DST
 const DAY = 86_400_000;
@@ -126,10 +119,10 @@ async function seedBodyAesthetics() {
   const branchId = IDS.bodyBranch;
   await prisma.tenant.create({ data: { id: tenantId, name: '體態美學所', slug: 'body-aesthetics' } });
   await prisma.tenantSettings.create({ data: { tenantId } }); // defaults: open 7d, publish 30d, cancel 12h
-  await prisma.branch.create({ data: { id: branchId, tenantId, name: '體態美學所 信義館' } });
+  await prisma.branch.create({ data: { id: branchId, tenantId, name: '體態美學所' } });
 
   const manager = await prisma.role.create({ data: { tenantId, name: '店長', permissions: ['*'] } });
-  await prisma.role.create({ data: { tenantId, name: '櫃台', permissions: ['booking:redeem', 'session:read'] } });
+  await prisma.role.create({ data: { tenantId, name: '櫃台', permissions: ['booking:redeem', 'session:read', 'visits.manage'] } });
   await prisma.staff.create({ data: { id: IDS.bodyStaff, tenantId, roleId: manager.id, name: '王店長', email: 'manager@body.example' } });
   await prisma.staffBranch.create({ data: { tenantId, staffId: IDS.bodyStaff, branchId } });
 
@@ -147,10 +140,10 @@ async function seedBodyAesthetics() {
 
   const room = await prisma.room.create({ data: { tenantId, branchId, name: '團課教室', tier: 'OPEN', capacity: 20 } });
   const burn = await prisma.course.create({
-    data: { tenantId, categoryId: dyn.id, name: '燃脂循環', type: 'GROUP', defaultMinutes: 50, defaultCapacity: 20 },
+    data: { tenantId, categoryId: dyn.id, name: '燃脂循環', type: 'GROUP', defaultMinutes: 50, defaultCapacity: 20, defaultMinSize: 3, description: '高強度間歇循環，全身燃脂' },
   });
   const hyroxCourse = await prisma.course.create({
-    data: { tenantId, categoryId: hyrox.id, name: 'HYROX 模擬訓練', type: 'GROUP', defaultMinutes: 60, defaultCapacity: 16 },
+    data: { tenantId, categoryId: hyrox.id, name: 'HYROX 模擬訓練', type: 'GROUP', defaultMinutes: 60, defaultCapacity: 16, defaultMinSize: 3, description: '8 站功能訓練＋跑步，比賽節奏模擬' },
   });
   await sessions(tenantId, branchId, [
     { courseId: burn.id, coachId: c1.id, roomId: room.id, hh: 7, capacity: 20, minSize: 3, minutes: 50 },
@@ -247,10 +240,10 @@ async function seedYoga() {
   await prisma.room.create({ data: { tenantId, branchId, name: 'VIP 私教室', tier: 'VIP', capacity: 2 } });
 
   const matCourse = await prisma.course.create({
-    data: { tenantId, categoryId: mat.id, name: '墊上瑜伽', type: 'GROUP', defaultMinutes: 60, defaultCapacity: 10 },
+    data: { tenantId, categoryId: mat.id, name: '墊上瑜伽', type: 'GROUP', defaultMinutes: 60, defaultCapacity: 10, defaultMinSize: 3 },
   });
   const refCourse = await prisma.course.create({
-    data: { tenantId, categoryId: ref.id, name: '器械皮拉提斯團課', type: 'GROUP', defaultMinutes: 55, defaultCapacity: 6 },
+    data: { tenantId, categoryId: ref.id, name: '器械皮拉提斯團課', type: 'GROUP', defaultMinutes: 55, defaultCapacity: 6, defaultMinSize: 2 },
   });
   const pilCourse = await prisma.course.create({
     data: { tenantId, categoryId: pil.id, name: '1對1 皮拉提斯', type: 'PRIVATE', defaultMinutes: 60, defaultCapacity: 1 },
@@ -326,8 +319,16 @@ async function main() {
   await wipe();
   await seedBodyAesthetics();
   await seedYoga();
+  await seedTraffic(prisma, { tenantId: IDS.bodyTenant, branchId: IDS.bodyBranch, members: 160, perDay: 95, phonePrefix: '0955', seed: 11 });
+  await seedTraffic(prisma, { tenantId: IDS.yogaTenant, branchId: IDS.yogaBranch, members: 90, perDay: 42, phonePrefix: '0955', seed: 22 });
+  await seedPosDemo(prisma, { tenantId: IDS.bodyTenant, branchId: IDS.bodyBranch, deskEmail: 'desk@body.example' });
+  await seedPosDemo(prisma, { tenantId: IDS.yogaTenant, branchId: IDS.yogaBranch, deskEmail: 'desk@yoga.example' });
+  await seedDemoPlans(prisma, { tenantId: IDS.bodyTenant, phonePrefix: '0955', seed: 33 });
+  await seedDemoPlans(prisma, { tenantId: IDS.yogaTenant, phonePrefix: '0955', seed: 44 });
+  await seedMarketingDemo(prisma, { tenantId: IDS.bodyTenant, branchId: IDS.bodyBranch, address: '台北市信義區松仁路 58 號 3F', phone: '02-2720-1688' });
+  await seedMarketingDemo(prisma, { tenantId: IDS.yogaTenant, branchId: IDS.yogaBranch, address: '台北市大安區敦化南路一段 233 巷 12 號', phone: '02-2771-5520' });
   const n = await prisma.session.count();
-  console.log(`Seeded 2 tenants, ${n} sessions.`);
+  console.log(`Seeded 2 tenants, ${n} sessions, ${await prisma.visit.count()} visits.`);
   console.log(`體態美學所 tenant=${IDS.bodyTenant} branch=${IDS.bodyBranch} member=${IDS.bodyMember} staff=${IDS.bodyStaff}`);
   console.log(`瑜伽館     tenant=${IDS.yogaTenant} branch=${IDS.yogaBranch} member=${IDS.yogaMember} staff=${IDS.yogaStaff}`);
   console.log(`Web: http://localhost:3000/?tenant=${IDS.bodyTenant}&branch=${IDS.bodyBranch}&member=${IDS.bodyMember}`);

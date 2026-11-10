@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { badRequest, conflict, notFound, unauthorized } from '../common/errors';
 import { addDays, addMinutes, localDate } from '../common/time';
+import { bookingClosesAt } from '../common/prefs';
 
 export interface CreateSessionInput {
   branchId: string;
@@ -48,7 +49,8 @@ export class SessionsService {
         branchId,
         status: 'NORMAL',
         publishAt: { lte: now },
-        startAt: range ? { gt: now, gte: range.gte, lt: range.lt } : { gt: now },
+        // padded by the longest class so END-mode cutoffs still see classes in progress; filtered below
+        startAt: range ? { gt: addMinutes(now, -600), gte: range.gte, lt: range.lt } : { gt: addMinutes(now, -600) },
       },
       orderBy: { startAt: 'asc' },
       take: 200,
@@ -58,7 +60,9 @@ export class SessionsService {
         room: { select: { name: true, tier: true } },
       },
     });
-    const rows = tz ? found.filter((s) => localDate(s.startAt, tz!) === date) : found;
+    const prefs = await this.settings.prefs(tenantId);
+    const open = found.filter((s) => bookingClosesAt(prefs, s.startAt, s.minutes) > now);
+    const rows = tz ? open.filter((s) => localDate(s.startAt, tz!) === date) : open;
     return rows.map((s) => ({
       id: s.id,
       startAt: s.startAt,
