@@ -1,0 +1,16 @@
+.ath-puck-editor {
+  --text: #292524; --soft: #f4f2ef; --danger: #b3261e;
+  --field-surface: #fff; --field-focus: #fff; --field-edge: #d5d0ca;
+  --field-hover-edge: #aaa098; --field-focus-edge: #937557; --field-halo: rgb(147 117 87 / 12%);
+  --field-ink: #35271d; --field-placeholder: #78644f;
+  min-height: 100dvh; width: 100%; color-scheme: light; color: #292524; background: #f8f7f5;
+}
+.ath-puck-toolbar { min-height: 72px; padding: 12px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid #e4ded5; background: #fffdf8; font-size: 13px; }
+.ath-puck-toolbar a { text-decoration: none; color: #73553d; }
+.ath-puck-toolbar span { flex: 1; color: #736a60; min-width: 180px; }
+.ath-puck-toolbar button { padding: 9px 14px; border: 1px solid #d8cabb; border-radius: 8px; cursor: pointer; background: #fff; color: #49382c; }
+.ath-puck-toolbar button:focus-visible, .ath-puck-toolbar a:focus-visible { outline: 2px solid #937557; outline-offset: 3px; }
+.ath-puck-toolbar button:disabled { opacity: .5; cursor: default; }
+.ath-puck-loading { padding: 30px; }
+.ath-puck-preview { max-width: 780px; margin: 24px auto; border: 1px solid #dfd5c7; }
+@media (max-width: 700px) { .ath-puck-toolbar { gap: 10px; padding: 10px 12px; } .ath-puck-toolbar span { flex-basis: 100%; order: 2; } }

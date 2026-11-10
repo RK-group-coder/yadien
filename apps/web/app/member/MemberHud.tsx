@@ -1,14 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Summary } from './api';
-import { addDaysTo, lastDayOfMonth, localDateOf } from './format';
-import { IconClass, IconClose, IconHourglass, IconTicket } from './icons';
+import { lastDayOfMonth, localDateOf } from './format';
+import { IconClass, IconTicket } from './icons';
 
 /**
- * Home header as a game-style HUD: resource counters
- * (sessions left this month, credits), and a floating speech bubble for the nearest expiry.
+ * Home header as a game-style HUD: resource counters (sessions left this month, credits).
+ * Expiry details are read out to screen readers with each counter; there is no on-screen bubble.
  */
 export interface MemberHudProps {
   summary: Summary | null;
@@ -24,31 +23,13 @@ interface Counter {
   value: string;
   /** "/ 6" after the value */
   of?: string;
-  /** expiry reminder for this counter */
+  /** expiry reminder for this counter (screen-reader text) */
   expires?: { date: string; text: string };
 }
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
-function daysBetween(from: string, to: string) {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-}
-
-function dueLabel(today: string, date: string) {
-  const n = daysBetween(today, date);
-  return n <= 0 ? '今天' : n === 1 ? '明天' : `${n} 天後`;
-}
-
 export default function MemberHud({ summary, tz, today, tenantName }: MemberHudProps) {
-  const [bubbleKey, setBubbleKey] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(false);
-  // the bubble floats over the content below, so it tucks itself away after a while
-  useEffect(() => {
-    if (dismissed) return;
-    const t = setTimeout(() => setDismissed(true), 8000);
-    return () => clearTimeout(t);
-  }, [dismissed, bubbleKey]);
-
   const ms = summary?.memberships[0];
   const monthEnd = lastDayOfMonth(today);
   const counters: Counter[] = [];
@@ -69,12 +50,6 @@ export default function MemberHud({ summary, tz, today, tenantName }: MemberHudP
     counters.push({ key: `w:${w.id}`, icon: <IconTicket size={14} />, label: w.name, value: String(w.balance), expires: { date: d, text: `${w.name} ${w.balance} 點將於 ${md(d)} 到期` } });
   }
 
-  // default bubble: the soonest expiry within 45 days
-  const soonest = counters
-    .filter((c) => c.expires && c.expires.date <= addDaysTo(today, 45))
-    .sort((a, b) => a.expires!.date.localeCompare(b.expires!.date))[0];
-  const active = counters.find((c) => c.key === bubbleKey) ?? soonest;
-  const showBubble = !dismissed && !!active?.expires;
 
   return (
     <header className="home-header hud">
@@ -90,31 +65,16 @@ export default function MemberHud({ summary, tz, today, tenantName }: MemberHudP
       <div className="hud-counters" aria-label="本月剩餘">
         {!summary && [0, 1, 2].map((i) => <span key={i} className="skeleton hud-counter" style={{ width: 96 }} />)}
         {summary && counters.length === 0 && <span className="hud-counter muted" style={{ padding: '0 14px', fontSize: 12 }}>目前沒有方案或點數，請洽櫃台</span>}
-        {counters.map((c, i) => (
+        {counters.map((c) => (
           <span key={c.key} className="hud-slot">
-            <button
-              className={`press hud-counter${active?.key === c.key && showBubble ? ' on' : ''}`}
-              onClick={() => {
-                setBubbleKey(c.key);
-                setDismissed(active?.key === c.key ? !dismissed : false);
-              }}
-              aria-label={`${c.label} 剩 ${c.value === '∞' ? '不限' : c.value}${c.of ? ` / ${c.of.slice(1)}` : ''}${c.expires ? `，${c.expires.text}` : ''}`}
-            >
-              <span className="hud-gem">{c.icon}</span>
+            <span className="hud-counter">
+              <span className="hud-gem" aria-hidden="true">{c.icon}</span>
               <span className="hud-text">
                 <span className="hud-label">{c.label}</span>
                 <span className="hud-value serif">{c.value}{c.of && <small>{c.of}</small>}</span>
+                {c.expires && <span className="sr-only">，{c.expires.text}</span>}
               </span>
-            </button>
-            {showBubble && active?.key === c.key && (
-              <span key={active.key} role="status" className={`hud-bubble${i >= counters.length - 1 && i > 0 ? ' right' : ''}`}>
-                <IconHourglass style={{ flex: '0 0 auto' }} />
-                <span>
-                  <b>{dueLabel(today, active.expires!.date)}</b> · {active.expires!.text}
-                </span>
-                <button className="press hud-bubble-close" onClick={() => setDismissed(true)} aria-label="關閉提醒"><IconClose /></button>
-              </span>
-            )}
+            </span>
           </span>
         ))}
       </div>

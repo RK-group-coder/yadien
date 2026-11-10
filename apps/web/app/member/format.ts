@@ -75,4 +75,5 @@ export function priceLabel(amount: string | number | null, name: string, suffix 
   return `${m}${suffix}${isProvisional(name) ? '（暫定價）' : ''}`;
 }
 
-export const coachTypeLabel = (t: 'STAFF' | 'FREELANCE') => (t === 'STAFF' ? '場館教練' : '自由教練');
+/** 教練身份別：館內常駐（場館聘任）／自由教練（外部合作） */
+export const coachTypeLabel = (t: 'STAFF' | 'FREELANCE') => (t === 'STAFF' ? '館內常駐' : '自由教練');

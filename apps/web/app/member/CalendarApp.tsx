@@ -29,7 +29,8 @@ export default function CalendarApp({ api, tz, today, bookings, selected, onSele
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [api, selected, tab, retry]);
-  const all = [...(bookings?.upcoming ?? []), ...(bookings?.history ?? [])];
+  // a booking the member cancelled is treated as if it was never made: no row, no mark
+  const all = [...(bookings?.upcoming ?? []), ...(bookings?.history ?? [])].filter(b => b.status !== 'CANCELLED');
   const active = new Set((bookings?.upcoming ?? []).map(b => b.session.id));
   const marked = new Set(all.filter(b => b.status !== 'CANCELLED' && b.session.status !== 'CANCELLED').map(b => localDateOf(b.session.startAt, tz)));
   const mine = all.filter(b => localDateOf(b.session.startAt, tz) === selected).sort((a,b) => a.session.startAt.localeCompare(b.session.startAt));
@@ -57,7 +58,7 @@ export default function CalendarApp({ api, tz, today, bookings, selected, onSele
       <div className="calendar-agenda" aria-live="polite" aria-busy={tab === 'classes' && loading}>
         {tab === 'mine' ? bookings === null ? <div className="empty">正在載入預約…</div> : mine.length ? mine.map(b => {
           const s = b.session;
-          const status = s.status === 'CANCELLED' ? '已停課' : b.status === 'CANCELLED' ? '已取消' : b.status === 'REDEEMED' ? '已上課' : new Date(s.startAt).getTime() <= Date.now() ? '已結束' : '已預約';
+          const status = s.status === 'CANCELLED' ? '已停課' : b.status === 'REDEEMED' ? '已上課' : new Date(s.startAt).getTime() <= Date.now() ? '已結束' : '已預約';
           return <article className="calendar-event" key={b.id}><div className="calendar-event-time"><strong>{localTimeOf(s.startAt,tz)}</strong><span>{s.minutes} 分鐘</span></div><div className="calendar-event-info"><span className="calendar-badge">{status}</span><h3>{s.course}</h3><p>{s.coach.name} · {s.room.name}</p><p>{s.branch.name}</p>{b.cancellable && b.status === 'BOOKED' && s.status !== 'CANCELLED' && new Date(b.cancelDeadline).getTime() > Date.now() && <button className="press calendar-cancel" onClick={() => onCancel(b.id)}>取消預約</button>}</div></article>;
         }) : <div className="empty"><IconCalendar /><strong>這天沒有預約紀錄</strong><span className="muted">選一天，安排你的下一堂訓練。</span><button className="press calendar-action" onClick={() => setTab('classes')}>探索當日課程</button></div> : loading ? <div className="empty">正在載入課程…</div> : error ? <div className="empty"><span>{error}</span><button className="press calendar-action" onClick={() => setRetry(n => n+1)}>重試</button></div> : rows.length ? rows.map(s => {
           const booked = active.has(s.id); const disabled = booked || s.seatsLeft <= 0 || !s.bookingOpen;

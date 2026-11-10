@@ -1,0 +1,10 @@
+.env*
+!.env.example
+node_modules
+.next
+.git
+*.tsbuildinfo
+f.png
+u1.png
+**/*.test.ts
+**/*.test.tsx

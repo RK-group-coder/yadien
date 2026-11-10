@@ -1,0 +1,96 @@
+/* A single quiet border; the opaque surface separates fields from their surroundings. */
+:root {
+  --field-surface: #fff8ed;
+  --field-focus: #fffdf8;
+  --field-edge: #cbbba6;
+  --field-hover-edge: #b19a7e;
+  --field-focus-edge: #937557;
+  --field-halo: rgb(147 117 87 / 12%);
+  --field-ink: #35271d;
+  --field-placeholder: #78644f;
+}
+:root[data-theme="dark"] {
+  --field-surface: #3a2d22;
+  --field-focus: #413225;
+  --field-edge: #66533f;
+  --field-hover-edge: #8b7357;
+  --field-focus-edge: #c4a67f;
+  --field-halo: rgb(196 166 127 / 14%);
+  --field-ink: #fff4e4;
+  --field-placeholder: #cfbba3;
+}
+/* Only surface/outline properties override local styles; sizing and layout stay intact.
+   !important is needed for the member screens' existing inline field backgrounds. */
+body :is(input, textarea, select):not(:where(
+  [type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"],
+  [type="file"], [type="submit"], [type="button"], [type="reset"], [type="image"],
+  .ath-select-native, label.ath-field-shell > input
+)) {
+  background-color: var(--field-surface) !important;
+  color: var(--field-ink) !important;
+  border: 1px solid var(--field-edge) !important;
+  box-shadow: none !important;
+  outline: none !important;
+  scroll-margin-block: 120px 40px;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+body :is(input, textarea, select):not(:where(.ath-select-native, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"], [type="button"], [type="reset"], [type="image"])):where(:hover:not(:disabled):not(:focus)) {
+  border-color: var(--field-hover-edge) !important;
+}
+body :is(input, textarea, select):not(:where(
+  .ath-select-native, [type="checkbox"], [type="radio"], [type="range"], [type="color"],
+  [type="file"], [type="submit"], [type="button"], [type="reset"], [type="image"],
+  label.ath-field-shell > input
+)):focus {
+  background-color: var(--field-focus) !important;
+  border-color: var(--field-focus-edge) !important;
+  box-shadow: 0 0 0 3px var(--field-halo) !important;
+  outline: none !important;
+}
+body :is(input, textarea)::placeholder {
+  color: var(--field-placeholder);
+  opacity: 1;
+}
+body :is(input, textarea, select):disabled:not(:where(.ath-select-native, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"], [type="button"], [type="reset"], [type="image"])) {
+  background-color: var(--soft) !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+}
+body :is(input, textarea, select)[aria-invalid="true"],
+body :is(input, textarea, select):user-invalid {
+  border-color: var(--danger) !important;
+}
+body :is(input, textarea, select)[aria-invalid="true"]:focus,
+body :is(input, textarea, select):user-invalid:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 12%, transparent) !important;
+}
+/* Explicit input-sized labels only. NEVER style a form, toolbar or modal as a field. */
+body label.ath-field-shell {
+  background-color: var(--field-surface) !important;
+  border: 1px solid var(--field-edge) !important;
+  border-radius: 999px;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--field-ink);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+body label.ath-field-shell:focus-within {
+  background-color: var(--field-focus) !important;
+  border-color: var(--field-focus-edge) !important;
+  box-shadow: 0 0 0 3px var(--field-halo) !important;
+}
+body label.ath-field-shell > input {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--field-ink) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  body :is(input, textarea, select, label.ath-field-shell) { transition: none !important; }
+}
+/* No-icon searches do not reserve the icon's indentation. */
+.sal-app .sal-toolbar label.ath-field-shell > input:only-child { padding-inline: 16px; }
+@media (forced-colors: active) {
+  body :is(input, textarea, select):focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px; }
+}

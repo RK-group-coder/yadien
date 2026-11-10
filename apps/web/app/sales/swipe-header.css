@@ -1,0 +1,153 @@
+.sal-member-style {
+  overflow-x: clip;
+  position: relative;
+  isolation: isolate;
+}
+.sal-transition-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at 50% 42%, #e4d1b5 0%, #d4b995 43%, transparent 76%),
+    linear-gradient(145deg, #c5a682, #dbc5a7 56%, #bd9874);
+  transition: opacity 280ms ease;
+}
+.sal-in-transit .sal-transition-backdrop {
+  opacity: 1;
+  transition-duration: 80ms;
+}
+.sal-transition-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: #62462f;
+  transform: translateY(-4vh);
+}
+.sal-transition-brand .sal-transition-logo {
+  width: clamp(100px, 15vw, 168px);
+  height: clamp(125px, 19vw, 210px);
+  background: linear-gradient(150deg, #89694b, #62462f 65%, #78583e);
+}
+.sal-transition-wordmark {
+  font-family: "Noto Serif TC", serif;
+  font-size: clamp(22px, 2.5vw, 30px);
+  font-weight: 600;
+  letter-spacing: 0.25em;
+  padding-left: 0.25em;
+}
+.sal-transition-caption {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  padding-left: 0.3em;
+}
+.sal-swipe-shell {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+  background: var(--sal-bg);
+  transform: translate3d(var(--swipe-x, 0px), 0, 0);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sal-swipe-shell.is-dragging {
+  transition: none;
+  will-change: transform;
+  user-select: none;
+}
+.sal-swipe-shell.is-leaving {
+  transition: transform 220ms cubic-bezier(0.4, 0, 0.8, 0.5);
+  pointer-events: none;
+  will-change: transform;
+}
+.sal-swipe-header {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sal-swipe-header.is-armed {
+  cursor: grab;
+}
+.sal-swipe-shell.is-dragging .sal-swipe-header {
+  cursor: grabbing;
+}
+.sal-app .sal-logo-trigger {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 12px;
+  padding: 0;
+  min-width: 54px;
+  min-height: 62px;
+  display: grid;
+  place-content: center;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+.sal-app .sal-logo-trigger:hover:not(:disabled) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.sal-app .sal-logo-trigger:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.sal-app .sal-logo-trigger:focus-visible {
+  outline-color: #ead5a7;
+}
+.sal-enter-left {
+  animation: sal-arrive-left 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sal-enter-right {
+  animation: sal-arrive-right 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sal-arrive-left {
+  from {
+    transform: translate3d(100vw, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+@keyframes sal-arrive-right {
+  from {
+    transform: translate3d(-100vw, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+@media (max-width: 620px) {
+  .sal-app .sal-logo-trigger {
+    min-width: 44px;
+    min-height: 49px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sal-transition-backdrop {
+    transition: none;
+  }
+  .sal-swipe-shell {
+    transition: none;
+    animation: none;
+  }
+  .sal-swipe-shell.is-leaving {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media print {
+  .sal-transition-backdrop {
+    display: none;
+  }
+  .sal-swipe-shell {
+    transform: none;
+    animation: none;
+  }
+}

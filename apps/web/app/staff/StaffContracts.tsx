@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../member/api';
 import { errorMessage } from '../member/errors';
 import { fmtYmd, localDateOf, money } from '../member/format';
@@ -9,7 +9,7 @@ import type { ContractList, ContractScope, StaffApi, StaffContractVersion } from
 /**
  * 合約設定 tab of the staff page: the general member rules (會員規章) and each monthly plan's contract.
  * Publishing never edits the current text — it adds the next version; members who signed an older
- * version keep it (the member app shows them exactly that). Only roles with `*` / `contracts.manage` may publish.
+ * version keep it. Contract administrators and sales managers may publish.
  */
 export interface StaffContractsProps {
   api: StaffApi;
@@ -30,6 +30,7 @@ export default function StaffContracts({ api, tz, flash }: StaffContractsProps) 
   const [draft, setDraft] = useState<{ title: string; body: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const bodyInput = useRef<HTMLTextAreaElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -124,7 +125,7 @@ export default function StaffContracts({ api, tz, flash }: StaffContractsProps) 
             </span>
           </span>
           {!draft && list!.canEdit && <button className="press staff-action strong" onClick={startEdit}>{s.current ? '編輯條款' : '建立條款'}</button>}
-          {!list!.canEdit && <span className="staff-chip tone-past">僅店長可編輯</span>}
+          {!list!.canEdit && <span className="staff-chip tone-past">僅授權主管可編輯</span>}
         </div>
 
         {draft ? renderEditor(s) : (
@@ -188,9 +189,24 @@ export default function StaffContracts({ api, tz, flash }: StaffContractsProps) 
           <span>標題</span>
           <input value={d.title} maxLength={TITLE_MAX} onChange={(e) => setDraft({ ...d, title: e.target.value })} />
         </label>
+        {s.passPlan && <div className="contract-merge-fields">
+          <strong>自動帶入欄位</strong>
+          <p className="muted">點選插入游標位置。生成合約時才填入實際資料；合約金額指成交月費。</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {list?.fields.map(field => <button type="button" className="press staff-action" key={field.key} title={field.description} onClick={() => {
+              const el = bodyInput.current;
+              const start = el?.selectionStart ?? d.body.length, end = el?.selectionEnd ?? start;
+              const token = `{{${field.key}}}`;
+              const value = d.body.slice(0, start) + token + d.body.slice(end);
+              if (value.length > BODY_MAX) return;
+              setDraft({ ...d, body: value });
+              requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(start + token.length, start + token.length); });
+            }}>{field.key}</button>)}
+          </div>
+        </div>}
         <label>
           <span>條款內容<em className="muted">每條之間空一行；每條的第一行會顯示為標題（例：第一條　方案內容）</em></span>
-          <textarea value={d.body} rows={18} maxLength={BODY_MAX} onChange={(e) => setDraft({ ...d, body: e.target.value })}
+          <textarea ref={bodyInput} value={d.body} rows={18} maxLength={BODY_MAX} onChange={(e) => setDraft({ ...d, body: e.target.value })}
             placeholder={'第一條　方案內容\n本方案月費……\n\n第二條　合約期間\n……'} />
           <em className="muted" style={{ alignSelf: 'flex-end' }}>{d.body.length.toLocaleString()} / {BODY_MAX.toLocaleString()} 字</em>
         </label>

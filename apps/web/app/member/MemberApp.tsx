@@ -17,12 +17,13 @@ import CafeApp from './CafeApp';
 import MemberHud from './MemberHud';
 import EntryPass from './EntryPass';
 import HomeGeo from './HomeGeo'; // the Greek line-art version (temple, owl, φ spiral) is in ./HomeAgora
+import HomeMascot from './HomeMascot';
 import Splash from './Splash';
 import CalendarApp from './CalendarApp';
 import ProfileApp from './ProfileApp';
 import {
   IconArrow, IconBack, IconCalendar, IconCalendarCheck, IconCheck, IconChevron, IconClass, IconCoffee, IconClock, IconGroup, IconHeart, IconHome,
-  IconMenu, IconMic, IconPerson, IconPin, IconIdCard, IconQr, IconSearch, IconTicket,
+  IconMenu, IconPerson, IconPin, IconIdCard, IconQr, IconSearch, IconTicket,
 } from './icons';
 
 export interface MemberAppProps { apiUrl: string; tenantId: string; branchId: string; memberId: string }
@@ -72,6 +73,7 @@ export default function MemberApp(props: MemberAppProps) {
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelTyped, setCancelTyped] = useState('');
+  const [cancelStep, setCancelStep] = useState<'ask' | 'confirm'>('ask'); // the type-to-confirm box only appears after tapping 取消預約
   const [cafeNav, setCafeNav] = useState(true);
   const [profileNav, setProfileNav] = useState(true);
   const [entryPass, setEntryPass] = useState<{ x: number; y: number } | null>(null);
@@ -93,19 +95,12 @@ export default function MemberApp(props: MemberAppProps) {
   const favKey = `athens.favs.${props.tenantId}`;
   const [favs, setFavs] = useState<FavCoach[]>([]);
   const [themeOverride, setThemeOverride] = useState<'light' | 'dark' | null>(null);
-  const [systemDark, setSystemDark] = useState(false);
   const [remind, setRemind] = useState(true);
 
   useEffect(() => {
     setFavs(load<FavCoach[]>(favKey, []));
     setThemeOverride(load<'light' | 'dark' | null>(THEME_KEY, null));
     setRemind(load<boolean>('athens.remind', true));
-    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-    if (!mq) return;
-    setSystemDark(mq.matches);
-    const on = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
   }, [favKey]);
 
   useEffect(() => {
@@ -113,7 +108,7 @@ export default function MemberApp(props: MemberAppProps) {
     if (themeOverride) el.dataset.theme = themeOverride;
     else delete el.dataset.theme;
   }, [themeOverride]);
-  const isDark = themeOverride ? themeOverride === 'dark' : systemDark;
+  const isDark = themeOverride === 'dark';
 
   // ---------- toasts ----------
   const flash = useCallback((msg: string, error = false) => setToast({ msg, error, id: Date.now() }), []);
@@ -372,7 +367,10 @@ export default function MemberApp(props: MemberAppProps) {
     }
   }
 
-  useEffect(() => setCancelTyped(''), [cancelId]);
+  useEffect(() => {
+    setCancelTyped('');
+    setCancelStep('ask');
+  }, [cancelId]);
 
   // ---------- theme ----------
   function toggleDark() {
@@ -380,7 +378,7 @@ export default function MemberApp(props: MemberAppProps) {
     setThemeOverride(next);
     save(THEME_KEY, next);
   }
-  function followSystem() {
+  function useDefaultTheme() {
     setThemeOverride(null);
     save(THEME_KEY, null);
   }
@@ -468,11 +466,10 @@ export default function MemberApp(props: MemberAppProps) {
               startByCoach(homeQuery);
             }}
           >
-            <label style={{ flex: 1, height: 44, display: 'flex', alignItems: 'center', gap: 10, padding: '0 8px 0 18px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--bg)' }}>
+            <label className="home-search-field ath-field-shell" style={{ flex: 1, minWidth: 0, height: 44, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--bg)' }}>
               <IconSearch size={20} style={{ color: 'var(--muted)', flex: '0 0 auto' }} />
               <span className="sr-only">搜尋課程或教練</span>
               <input type="search" enterKeyHint="search" placeholder="搜尋課程或教練" value={homeQuery} onChange={(e) => setHomeQuery(e.target.value)} style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', fontSize: 15 }} />
-              <span aria-hidden="true" style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)' }}><IconMic /></span>
             </label>
             <button type="button" className="press entry-pass-btn" onClick={(e) => {
                 const b = e.currentTarget.getBoundingClientRect();
@@ -500,7 +497,7 @@ export default function MemberApp(props: MemberAppProps) {
               <div ref={idleNudge} className="hscroll featured-carousel" style={{ display: 'flex', gap: 6, margin: '0 20px' }}>
                 {featured.items.map((it, i) => {
                   const dark = i % 2 === 0;
-                  const bg = dark ? 'var(--hero)' : 'var(--accent)';
+                  const bg = dark ? 'var(--featuredDeep)' : 'var(--featuredWarm)';
                   const fg = dark ? 'var(--onHero)' : 'var(--onAccent)';
                   return (
                     <button key={it.key} className="press snap featured-card" onClick={it.onClick} style={{ flex: '0 0 160px', height: 112, borderRadius: 22, background: bg, color: fg, position: 'relative', overflow: 'hidden', textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '12px 14px' }}>
@@ -532,7 +529,7 @@ export default function MemberApp(props: MemberAppProps) {
             />
           </div>
         </div>
-
+        <HomeMascot />
       </div>
     );
   }
@@ -782,7 +779,7 @@ export default function MemberApp(props: MemberAppProps) {
         ? '先選擇教練'
         : !hasTime
           ? '先選擇時段'
-          : selDisabledReason ?? (slider > 8 ? '' : '滑動確定預約 ›');
+          : selDisabledReason ?? (slider > 8 ? '' : '滑動確定預約');
     return (
       <div key={screenKey} className={`${cls} coach-screen`}>
         <div className="topbar" style={{ padding: '0 20px' }}>
@@ -793,7 +790,7 @@ export default function MemberApp(props: MemberAppProps) {
           </button>
         </div>
         <div className="scroll coach-content" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '0 0 16px' }}>
-          <label className="coach-search" style={{ margin: '0 20px', minHeight: 46, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', borderRadius: 999, background: 'var(--card)' }}>
+          <label className="coach-search ath-field-shell" style={{ margin: '0 20px', minHeight: 46, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', borderRadius: 999, background: 'var(--card)' }}>
             <IconSearch size={20} style={{ color: 'var(--muted)', flex: '0 0 auto' }} />
             <span className="sr-only">輸入教練名稱</span>
             <input type="search" placeholder={hasTime ? '輸入教練或課程名稱' : '輸入教練名稱'} value={query} onChange={(e) => setQuery(e.target.value)} style={{ flex: 1, minWidth: 0, height: 44, border: 0, background: 'transparent', outline: 'none', fontSize: 15 }} />
@@ -882,7 +879,7 @@ export default function MemberApp(props: MemberAppProps) {
         </div>
 
         <div className="booking-confirm-bar" style={{ padding: '12px 20px calc(26px + var(--sab))', background: 'var(--bg)', borderTop: '1px solid var(--lineSoft)', display: 'flex', flexDirection: 'column', gap: 8, flex: '0 0 auto' }}>
-          <label className="slide-wrap booking-slider" style={{ ['--v' as string]: slider } as CSSProperties} onPointerDown={cantBook && !busy ? (e) => flagMissing(e.currentTarget) : undefined}>
+          <label className={`slide-wrap booking-slider${slider > 8 ? ' is-dragging' : ''}`} style={{ ['--v' as string]: slider } as CSSProperties} onPointerDown={cantBook && !busy ? (e) => flagMissing(e.currentTarget) : undefined}>
             <span className="sr-only">滑動確定預約</span>
             <input
               className="slide"
@@ -892,7 +889,7 @@ export default function MemberApp(props: MemberAppProps) {
               step={1}
               value={slider}
               disabled={cantBook}
-              aria-valuetext={slideText || '放開即預約'}
+              aria-valuetext={slideText || '繼續向右滑動以確認預約'}
               onChange={(e) => {
                 const v = Number(e.target.value);
                 setSlider(v);
@@ -902,11 +899,9 @@ export default function MemberApp(props: MemberAppProps) {
               onTouchEnd={() => slider < SLIDE_DONE && setSlider(0)}
               onKeyUp={() => slider < SLIDE_DONE && setSlider(0)}
             />
-            <span aria-hidden="true" className="slide-label" style={cantBook && !busy ? { fontSize: 14, letterSpacing: '.04em' } : undefined}>{slideText}</span>
+            <span className="slide-guides" aria-hidden="true"><i /><i /><i /></span>
+            <span aria-hidden="true" className={`slide-label${!cantBook && slider <= 8 ? ' ready' : ''}`} style={cantBook && !busy ? { fontSize: 14, letterSpacing: '.04em' } : undefined}>{slideText}</span>
           </label>
-          <button className="press" onClick={() => void book()} disabled={cantBook} style={{ height: 36, fontSize: 13, color: 'var(--muted)', textDecoration: 'underline', opacity: cantBook ? 0.5 : 1 }}>
-            或點這裡確定預約
-          </button>
         </div>
       </div>
     );
@@ -978,7 +973,7 @@ export default function MemberApp(props: MemberAppProps) {
                   <span className="muted" style={{ fontSize: 12 }}>
                     {b.cancellable ? `課前 ${branch?.cancelDeadlineHours ?? 12} 小時前可免費取消` : `已超過取消期限（課前 ${branch?.cancelDeadlineHours ?? 12} 小時）`}
                   </span>
-                  <button className="press" onClick={() => setCancelId(b.id)} disabled={!b.cancellable} style={{ height: 40, padding: '0 16px', borderRadius: 999, border: '1px solid var(--line)', fontSize: 14, whiteSpace: 'nowrap', opacity: b.cancellable ? 1 : 0.4 }}>
+                  <button className="press" onClick={() => setCancelId(b.id)} disabled={!b.cancellable} style={{ height: 32, padding: '0 12px', borderRadius: 999, border: '1px solid var(--line)', fontSize: 12.5, whiteSpace: 'nowrap', opacity: b.cancellable ? 1 : 0.4 }}>
                     取消預約
                   </button>
                 </div>
@@ -1052,7 +1047,7 @@ export default function MemberApp(props: MemberAppProps) {
   // ---------- preferences (shown inside 會員檔案) ----------
   function prefRows() {
     const rows: ReactNode[] = [];
-    const themeNote = themeOverride === null ? '跟隨系統設定' : isDark ? '已開啟' : '已關閉';
+    const themeNote = themeOverride === null ? '預設淺色' : isDark ? '已開啟' : '已關閉';
     rows.push(
       <div key="dark" style={{ minHeight: 76, display: 'flex', alignItems: 'center', gap: 14, padding: '10px 18px', background: 'var(--card)' }}>
         <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -1062,7 +1057,7 @@ export default function MemberApp(props: MemberAppProps) {
             {themeOverride !== null && (
               <>
                 {' · '}
-                <button className="press" onClick={followSystem} style={{ fontSize: 13, textDecoration: 'underline', color: 'var(--accentDeep)' }}>改回跟隨系統</button>
+                <button className="press" onClick={useDefaultTheme} style={{ fontSize: 13, textDecoration: 'underline', color: 'var(--accentDeep)' }}>改回預設淺色</button>
               </>
             )}
           </span>
@@ -1139,29 +1134,41 @@ export default function MemberApp(props: MemberAppProps) {
             className="cancel-confirm"
             onSubmit={(e) => {
               e.preventDefault();
-              void doCancel();
+              if (cancelStep === 'ask') setCancelStep('confirm');
+              else void doCancel();
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 6 }}
           >
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <span style={{ fontSize: 14 }}>請輸入「<b>{CANCEL_PHRASE}</b>」以取消預約</span>
-              <input
-                className="cancel-confirm-input"
-                autoFocus
-                autoComplete="off"
-                enterKeyHint="done"
-                placeholder={CANCEL_PHRASE}
-                value={cancelTyped}
-                onChange={(e) => setCancelTyped(e.target.value)}
-                disabled={cancelBusy}
-                style={{ height: 50, padding: '0 18px', borderRadius: 999, border: `1px solid ${cancelOk ? 'var(--danger)' : 'var(--line)'}`, background: 'var(--card)', outline: 'none', fontSize: 16 }}
-              />
-            </label>
-            <div style={{ display: 'flex', gap: 3, marginTop: 4 }}>
-              <button type="button" className="press" onClick={() => setCancelId(null)} disabled={cancelBusy} style={{ flex: 1, height: 56, borderRadius: '999px 8px 8px 999px', background: 'var(--soft)', color: 'var(--accentDeep)', fontWeight: 500 }}>保留</button>
-              <button type="submit" className="press" disabled={cancelBusy || !cancelOk} style={{ flex: 1, height: 56, borderRadius: '8px 999px 999px 8px', background: 'var(--danger)', color: isDark ? '#40250F' : '#FFFFFF', fontWeight: 500, opacity: cancelOk ? 1 : 0.4 }}>
-                {cancelBusy ? '取消中…' : '確定取消'}
+            {cancelStep === 'confirm' && (
+              <label className="cancel-reveal" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 14 }}>請輸入「<b>{CANCEL_PHRASE}</b>」以確認取消</span>
+                <input
+                  className="cancel-confirm-input"
+                  autoFocus
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  placeholder={CANCEL_PHRASE}
+                  value={cancelTyped}
+                  onChange={(e) => setCancelTyped(e.target.value)}
+                  disabled={cancelBusy}
+                  style={{ height: 50, padding: '0 18px', borderRadius: 999, border: `1px solid ${cancelOk ? 'var(--danger)' : 'var(--line)'}`, background: 'var(--card)', outline: 'none', fontSize: 16 }}
+                />
+              </label>
+            )}
+            {/* two separate buttons: keeping is the easy, prominent choice; cancelling sits apart below it */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 4 }}>
+              <button type="button" className="press" onClick={() => setCancelId(null)} disabled={cancelBusy} style={{ height: 56, borderRadius: 999, background: 'var(--accent)', color: 'var(--onAccent)', fontWeight: 500 }}>
+                保留這堂課
               </button>
+              {cancelStep === 'ask' ? (
+                <button type="submit" className="press cancel-ask-btn" style={{ height: 52, borderRadius: 999, border: '1px solid var(--danger)', color: 'var(--danger)', fontWeight: 500 }}>
+                  取消預約
+                </button>
+              ) : (
+                <button type="submit" className="press" disabled={cancelBusy || !cancelOk} style={{ height: 52, borderRadius: 999, background: 'var(--danger)', color: isDark ? '#40250F' : '#FFFFFF', fontWeight: 500, opacity: cancelOk ? 1 : 0.4 }}>
+                  {cancelBusy ? '取消中…' : '確定取消'}
+                </button>
+              )}
             </div>
           </form>
         </div>
@@ -1192,14 +1199,14 @@ function CoachAvatar({ name, src, size = 44, on = false }: { name: string; src?:
 function EntryRow({ name, radius, icon, title, sub, badge, onClick }: { name: string; radius: string; icon: ReactNode; title: string; sub: string; badge?: number; onClick: () => void }) {
   return (
     <button className={`press list-row entry-row ${name}`} onClick={onClick} style={{ borderRadius: radius, height: 62 }} aria-label={badge ? `${title}，${sub}` : undefined}>
-      <span className="avatar">{icon}</span>
+      <span className="avatar entry-avatar">
+        {icon}
+        {badge ? <span className="entry-avatar-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span> : null}
+      </span>
       <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ fontSize: 16, fontWeight: 500 }}>{title}</span>
         <span className="muted" style={{ fontSize: 13 }}>{sub}</span>
       </span>
-      {badge ? (
-        <span aria-hidden="true" style={{ minWidth: 24, height: 24, borderRadius: 12, background: 'var(--accent)', color: 'var(--onAccent)', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 7px' }}>{badge}</span>
-      ) : null}
       <IconChevron style={{ color: 'var(--muted)' }} />
     </button>
   );

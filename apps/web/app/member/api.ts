@@ -148,6 +148,7 @@ export interface Profile {
     /** null = no signing record; `contract` is then the plan's current terms */
     signedAt: string | null;
     contract: ContractTerms | null;
+    signedCopy: { id: string; signerName: string; signature: number[][][]; signedAt: string } | null;
     /** a newer version the store published after this member signed (applies to new sign-ups) */
     newerVersion: number | null;
   }[];

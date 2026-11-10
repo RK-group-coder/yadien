@@ -6,6 +6,8 @@ import { errorMessage } from './errors';
 import { fmtYmd, localDateOf, maskPhone, priceLabel } from './format';
 import { IconChevron, IconContract } from './icons';
 import { BackBtn } from './ui';
+import { ContractDownloads } from '../components/ContractDocument';
+import { SignatureDrawing } from '../sales/Signature';
 
 /**
  * 會員檔案 (bottom-nav tab): the member's ID card, each membership with its contract terms, point wallets,
@@ -24,7 +26,7 @@ export interface ProfileAppProps {
 }
 
 type ProfileScreen = 'profile' | 'contract';
-interface Reading { terms: ContractTerms; heading: string; signedAt: string | null; newerVersion: number | null; general: boolean }
+interface Reading { terms: ContractTerms; heading: string; signedAt: string | null; newerVersion: number | null; general: boolean; signedCopy?: Profile['memberships'][number]['signedCopy'] }
 
 const STATUS: Record<MembershipStatus, string> = { ACTIVE: '生效中', PAUSED: '暫停中', CANCELLED: '已終止', EXPIRED: '已到期' };
 
@@ -47,6 +49,13 @@ export default function ProfileApp({ api, tz, branchName, wallets, prefs, onNavV
     }
   }, [api, flash]);
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) void load(); };
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
+  }, [load]);
   useEffect(() => onNavVisible(screen === 'profile'), [screen, onNavVisible]);
 
   function open(r: Reading) {
@@ -153,7 +162,7 @@ export default function ProfileApp({ api, tz, branchName, wallets, prefs, onNavV
           {m.contract ? (
             <button
               className="press contract-open"
-              onClick={() => open({ terms: m.contract!, heading: m.plan.name, signedAt: m.signedAt, newerVersion: m.newerVersion, general: false })}
+              onClick={() => open({ terms: m.contract!, heading: m.plan.name, signedAt: m.signedAt, newerVersion: m.newerVersion, general: false, signedCopy: m.signedCopy })}
             >
               <IconContract size={20} />
               <span style={{ flex: 1, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -222,6 +231,12 @@ export default function ProfileApp({ api, tz, branchName, wallets, prefs, onNavV
               </section>
             ))}
           </article>
+          {r.signedCopy && <section aria-label="簽署副本" style={{ marginTop: 24 }}>
+            <h3>本人簽名 · {r.signedCopy.signerName}</h3>
+            <div style={{ maxWidth: 520, color: 'var(--text)', background: 'var(--card)', borderRadius: 18, padding: 12 }}><SignatureDrawing strokes={r.signedCopy.signature} /></div>
+            <ContractDownloads title={t.title} body={t.body} signed={r.signedCopy} />
+            <p className="muted" style={{ fontSize: 12 }}>合約與簽名保存於同一筆簽約紀錄；下載的 HTML 合約可由瀏覽器列印或另存 PDF。</p>
+          </section>}
         </div>
       </div>
     );
