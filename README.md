@@ -5,6 +5,8 @@
 
 > 本切片**不含**：金流（只留 `PaymentProvider` 介面，預設將接土地銀行）、通知、後台 UI。
 
+> **一起開發**：環境設定、分支與 PR 規則請看 [CONTRIBUTING.md](CONTRIBUTING.md)；各版本與封存分支請看 [docs/VERSIONS.md](docs/VERSIONS.md)。
+
 ## 內容一覽
 
 ```

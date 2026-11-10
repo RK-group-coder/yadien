@@ -1,0 +1,14 @@
+# 統一換行字元，避免 Windows／macOS 夥伴之間出現整檔差異
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.glb binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# 自動產生的檔案：GitHub 預設摺疊差異
+pnpm-lock.yaml linguist-generated=true
+apps/web/app/demo/fixtures.json linguist-generated=true
