@@ -1,0 +1,68 @@
+# 每個 PR 與推到 main 時自動檢查：型別、後端整合測試、前端單元測試。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/athens_dev?connection_limit=20
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/athens_test?connection_limit=40&pool_timeout=30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 啟動 PostgreSQL 16
+        run: |
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:16 -c max_connections=300
+          for i in $(seq 1 60); do
+            docker exec pg pg_isready -h 127.0.0.1 -U postgres && exit 0
+            sleep 1
+          done
+          docker logs pg
+          exit 1
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安裝套件
+        run: pnpm install --frozen-lockfile
+
+      - name: 產生 Prisma client
+        working-directory: apps/api
+        run: ./node_modules/.bin/prisma generate
+
+      - name: 後端型別檢查
+        working-directory: apps/api
+        run: ./node_modules/.bin/tsc -p tsconfig.build.json --noEmit
+
+      - name: 前端型別檢查
+        working-directory: apps/web
+        run: ./node_modules/.bin/tsc --noEmit -p tsconfig.json
+
+      - name: 後端整合測試
+        working-directory: apps/api
+        run: ./node_modules/.bin/jest --runInBand
+
+      - name: 前端單元測試
+        working-directory: apps/web
+        # CoachApp.test.tsx 需要 jsdom，尚未列入依賴，暫不在 CI 執行。
+        run: |
+          for t in $(find app -name '*.test.ts' | sort); do
+            echo "▶ $t"
+            ../api/node_modules/.bin/ts-node \
+              --compiler-options '{"module":"CommonJS","moduleResolution":"node","esModuleInterop":true}' "$t"
+          done

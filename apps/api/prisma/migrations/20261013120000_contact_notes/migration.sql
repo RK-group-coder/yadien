@@ -1,0 +1,3 @@
+ALTER TABLE "sales_lead_contact"
+  ADD COLUMN "note" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN "outcome" TEXT NOT NULL DEFAULT 'NOT_RECORDED';

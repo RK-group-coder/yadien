@@ -1,0 +1,44 @@
+/* The manager uses the actual staff shell and screens, with sales as an embedded feature. */
+.manager-root { --sal-header-height: calc(92px + env(safe-area-inset-top, 0px)); overflow-x: clip; }
+.manager-root .manager-header { position: sticky; top: 0; z-index: 25; display: flex; height: var(--sal-header-height); padding: calc(14px + env(safe-area-inset-top, 0px)) 24px 14px; gap: 20px; border: 0; border-radius: 0 0 14px 14px; color: var(--onHero); background: radial-gradient(90% 140% at 100% 0%, color-mix(in srgb, var(--accent) 50%, transparent), transparent 60%), var(--hero); }
+.manager-header .sal-brand-lockup { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.manager-header .sal-brand-lockup > span { display: flex; flex-direction: column; min-width: 0; }
+.manager-header .sal-brand-lockup small { font-size: 10px; letter-spacing: .12em; }
+.manager-header .sal-brand-lockup strong { font-size: 20px; }
+.manager-header .sal-logo-trigger { display: grid; place-items: center; width: 44px; height: 58px; flex-shrink: 0; padding: 0; border: 0; background: transparent; color: inherit; }
+.manager-header .sal-brand-logo { width: 44px; height: 50px; }
+.manager-header .staff-header-stats { flex: 1; }
+.manager-header .staff-header-user { margin-left: auto; flex-shrink: 0; }
+.manager-header .staff-sidebar-toggle { order: -1; flex-shrink: 0; }
+.manager-root > .staff-workspace > .staff-sidebar { top: var(--sal-header-height); height: calc(100dvh - var(--sal-header-height)); }
+.manager-root .staff-toolbar { top: var(--sal-header-height); }
+.manager-root :is(input, textarea, button, summary) { scroll-margin-top: calc(var(--sal-header-height) + 20px); }
+.manager-root .sal-embedded { display: block; min-height: 0; background: transparent; --sal-header-height: calc(92px + env(safe-area-inset-top, 0px)); }
+.manager-root .sal-embedded .sal-shell { min-height: 0; transform: none; transition: none; }
+.manager-root .sal-embedded .sal-transition-backdrop { display: none; }
+.manager-root .sal-embedded .sal-content { padding: 20px 28px 32px; }
+.manager-root .sal-embedded .sal-heading h1 { font-family: inherit; font-size: 26px; }
+.manager-root .sal-embedded .sal-panel, .manager-root .sal-embedded .sal-lead-insights { border-radius: 18px; }
+.manager-root .sal-embedded .sal-internal-tabs { padding-inline: 28px; width: 100%; }
+.manager-root.manager-dragging, .manager-root.manager-leaving { transform: translate3d(var(--swipe-x, 0px), 0, 0); }
+.manager-root.manager-leaving { transition: transform 220ms cubic-bezier(.4, 0, .8, .5); pointer-events: none; }
+@media (max-width: 1000px) {
+  .manager-root .sal-embedded .sal-leads-overview { grid-template-columns: minmax(0, 1fr); }
+  .manager-root .sal-embedded .sal-leads-overview > .sal-lead-insights { position: static; max-height: none; overflow: visible; }
+  .manager-root .sal-embedded .sal-crm-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .manager-root .sal-embedded .sal-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 901px) and (max-width: 1180px) {
+  .manager-root > .staff-workspace > .staff-sidebar { width: 196px; flex-basis: 196px; }
+  .manager-header .staff-clock { display: none; }
+}
+@media (max-width: 900px) {
+  .manager-root .manager-header { padding-inline: 16px; gap: 12px; }
+  .manager-header .staff-header-stats { display: none; }
+  .manager-root > .staff-workspace > .staff-sidebar { top: 0; height: 100dvh; }
+  .manager-root .staff-sidebar-backdrop { z-index: 30; }
+  .manager-root .sal-embedded .sal-content { padding-inline: 18px; }
+}
+@media (max-width: 480px) { .manager-header .staff-header-user { display: none; } }
+@media (prefers-reduced-motion: reduce) { .manager-root.manager-leaving { transition: none; } }
+@media print { .manager-root .manager-header { position: static; } }

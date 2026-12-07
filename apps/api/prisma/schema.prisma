@@ -1,0 +1,1265 @@
+// 雅典健身 SaaS — data model (first slice)
+// Conventions:
+//   * Every table carries tenant_id. Branch-level tables also carry branch_id.
+//   * Model names are PascalCase, tables/columns snake_case via @@map/@map.
+//   * All timestamps are timestamptz; "business dates" (paid_through, contract dates) are DATE.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Sales records are branch- and owner-scoped. Conversion never deletes the visit/file history.
+enum SalesLeadStatus {
+  UNBOOKED
+  UNVISITED
+  FOLLOWING
+  CONVERTED
+}
+
+enum SalesToStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  USED
+}
+
+enum SalesLeadSource {
+  STORE
+  WI
+  BR
+  OTHER
+}
+
+model SalesLead {
+  id          String             @id @default(uuid()) @db.Uuid
+  tenantId    String             @map("tenant_id") @db.Uuid
+  branchId    String             @map("branch_id") @db.Uuid
+  ownerId     String             @map("owner_id") @db.Uuid
+  name        String
+  phone       String
+  email       String?
+  note        String             @default("")
+  source      SalesLeadSource?
+  intake      Boolean            @default(false)
+  contactedAt DateTime?          @map("contacted_at") @db.Timestamptz(3)
+  status      SalesLeadStatus    @default(UNBOOKED)
+  followUpAt  DateTime?          @map("follow_up_at") @db.Timestamptz(3)
+  memberId    String?            @map("member_id") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  visits      SalesLeadVisit[]
+  contacts    SalesLeadContact[]
+  attachments SalesAttachment[]
+  requests    SalesToRequest[]
+  contract    SalesAgreement?
+
+  @@unique([tenantId, branchId, phone])
+  @@index([tenantId, branchId, ownerId, status])
+  @@index([tenantId, branchId, intake, contactedAt])
+  @@map("sales_lead")
+}
+
+model SalesLeadContact {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  leadId      String    @map("lead_id") @db.Uuid
+  staffId     String    @map("staff_id") @db.Uuid
+  staffName   String    @map("staff_name")
+  note        String    @default("")
+  outcome     String    @default("NOT_RECORDED")
+  contactedAt DateTime  @default(now()) @map("contacted_at") @db.Timestamptz(3)
+  lead        SalesLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, leadId, contactedAt])
+  @@map("sales_lead_contact")
+}
+
+model SalesLeadVisit {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  leadId    String    @map("lead_id") @db.Uuid
+  staffId   String    @map("staff_id") @db.Uuid
+  note      String
+  visitedAt DateTime  @default(now()) @map("visited_at") @db.Timestamptz(3)
+  lead      SalesLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, leadId])
+  @@map("sales_lead_visit")
+}
+
+model SalesAttachment {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  leadId    String    @map("lead_id") @db.Uuid
+  kind      String
+  name      String
+  mime      String
+  data      Bytes
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lead      SalesLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, leadId])
+  @@map("sales_attachment")
+}
+
+model SalesToRequest {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  branchId    String          @map("branch_id") @db.Uuid
+  leadId      String          @map("lead_id") @db.Uuid
+  requesterId String          @map("requester_id") @db.Uuid
+  planId      String          @map("plan_id") @db.Uuid
+  planName    String          @map("plan_name")
+  listPrice   Decimal         @map("list_price") @db.Decimal(10, 2)
+  offerPrice  Decimal         @map("offer_price") @db.Decimal(10, 2)
+  reason      String
+  status      SalesToStatus   @default(PENDING)
+  reply       String?
+  reviewerId  String?         @map("reviewer_id") @db.Uuid
+  reviewedAt  DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  readAt      DateTime?       @map("read_at") @db.Timestamptz(3)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  lead        SalesLead       @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  agreement   SalesAgreement?
+
+  @@index([tenantId, branchId, status])
+  @@map("sales_to_request")
+}
+
+// Immutable snapshot: signature vectors, exact published terms and price at signing.
+model SalesAgreement {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  branchId          String          @map("branch_id") @db.Uuid
+  leadId            String          @unique @map("lead_id") @db.Uuid
+  staffId           String          @map("staff_id") @db.Uuid
+  memberId          String          @map("member_id") @db.Uuid
+  membershipId      String          @map("membership_id") @db.Uuid
+  planId            String          @map("plan_id") @db.Uuid
+  planName          String          @map("plan_name")
+  contractVersionId String          @map("contract_version_id") @db.Uuid
+  title             String
+  terms             String
+  listPrice         Decimal         @map("list_price") @db.Decimal(10, 2)
+  agreedPrice       Decimal         @map("agreed_price") @db.Decimal(10, 2)
+  signerName        String          @map("signer_name")
+  signature         Json
+  signedAt          DateTime        @default(now()) @map("signed_at") @db.Timestamptz(3)
+  toRequestId       String?         @unique @map("to_request_id") @db.Uuid
+  lead              SalesLead       @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  request           SalesToRequest? @relation(fields: [toRequestId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, branchId, signedAt])
+  @@map("sales_agreement")
+}
+
+// ---------- enums ----------
+
+enum CoachType {
+  STAFF // 館內常駐
+  FREELANCE // 自由教練
+
+  @@map("coach_type")
+}
+
+enum RoomTier {
+  OPEN
+  VIP
+
+  @@map("room_tier")
+}
+
+enum CourseType {
+  GROUP
+  PRIVATE // 1-on-1 or 1-to-many with a chosen coach
+
+  @@map("course_type")
+}
+
+enum SessionStatus {
+  NORMAL
+  CANCELLED // 停課
+
+  @@map("session_status")
+}
+
+enum MemberStatus {
+  ACTIVE
+  SUSPENDED
+
+  @@map("member_status")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+  EXPIRED
+
+  @@map("membership_status")
+}
+
+enum BillingMode {
+  RECURRING // auto-charge card on file
+  MANUAL // member pays each month manually
+
+  @@map("billing_mode")
+}
+
+enum PaymentSource {
+  WALLET
+  MEMBERSHIP
+
+  @@map("payment_source")
+}
+
+enum BookingStatus {
+  BOOKED
+  CANCELLED
+  REDEEMED // 已核銷
+
+  @@map("booking_status")
+}
+
+enum WalletTxnReason {
+  PURCHASE
+  BOOK
+  REFUND
+  ADJUST
+  TRANSFER // 轉讓（轉出為負、轉入為正）
+
+  @@map("wallet_txn_reason")
+}
+
+/// How a member's entry into the branch was recorded.
+enum VisitSource {
+  COUNTER // 櫃台登記入場
+  CLASS // 課程報到核銷時自動記錄
+
+  @@map("visit_source")
+}
+
+/// How a counter sale was paid. Recorded by hand: no bank / card terminal integration yet.
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  OTHER
+
+  @@map("payment_method")
+}
+
+enum SaleItemKind {
+  PRODUCT // 一般商品（入會費、飲品…）
+  TICKET_PLAN // 儲值方案 → 會員錢包
+  PASS_PLAN // 月費方案 → 會籍
+
+  @@map("sale_item_kind")
+}
+
+enum FoodOrderStatus {
+  PLACED // 已下單，等待製作
+  READY // 可取餐
+  PICKED_UP // 已取餐（櫃台收款）
+  CANCELLED
+
+  @@map("food_order_status")
+}
+
+// ---------- organisation ----------
+
+/// 集團: optional level above tenant so brands can be linked later. Nothing uses it yet.
+model TenantGroup {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenants   Tenant[]
+
+  @@map("tenant_group")
+}
+
+model Tenant {
+  id        String       @id @default(uuid()) @db.Uuid
+  groupId   String?      @map("group_id") @db.Uuid
+  name      String
+  slug      String       @unique
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  group     TenantGroup? @relation(fields: [groupId], references: [id])
+
+  settings         TenantSettings?
+  branches         Branch[]
+  roles            Role[]
+  staff            Staff[]
+  coaches          Coach[]
+  courseCategories CourseCategory[]
+  courses          Course[]
+  members          Member[]
+  ticketTypes      TicketType[]
+  passPlans        PassPlan[]
+  contracts        ContractVersion[]
+
+  @@map("tenant")
+}
+
+model TenantSettings {
+  tenantId            String @id @map("tenant_id") @db.Uuid
+  timezone            String @default("Asia/Taipei")
+  bookingOpenDays     Int    @default(7) @map("booking_open_days") // booking opens N days before start
+  publishDays         Int    @default(30) @map("publish_days") // session visible N days before start
+  cancelDeadlineHours Int    @default(12) @map("cancel_deadline_hours") // member may cancel until N hours before start
+  /// 系統設定 that are not booking-window numbers (booking cutoff, repeat rule, auto-cancel, reminders,
+  /// notifications, receipts, course image mode). Validated by SettingsService.parsePrefs.
+  prefs               Json   @default("{}")
+  tenant              Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("tenant_settings")
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  timezone  String?
+  address   String?
+  phone     String?
+  openHours String?  @map("open_hours") // 營業時間
+  intro     String? // 會館介紹
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  settings            BranchSettings?
+  rooms               Room[]
+  sessions            Session[]
+  coachBranches       CoachBranch[]
+  coachShifts         CoachShift[]
+  staffBranches       StaffBranch[]
+  menuItems           MenuItem[]
+  foodOrders          FoodOrder[]
+  visits              Visit[]
+  sales               Sale[]
+  rentals             RoomRental[]
+  coachPayRules       CoachPayRule[]
+  coachPaySettlements CoachPaySettlement[]
+
+  @@unique([tenantId, id]) // lets child tables use composite FKs (tenant_id, branch_id)
+  @@index([tenantId])
+  @@map("branch")
+}
+
+/// Branch overrides; NULL = inherit tenant_settings.
+model BranchSettings {
+  branchId            String @id @map("branch_id") @db.Uuid
+  tenantId            String @map("tenant_id") @db.Uuid
+  bookingOpenDays     Int?   @map("booking_open_days")
+  publishDays         Int?   @map("publish_days")
+  cancelDeadlineHours Int?   @map("cancel_deadline_hours")
+  branch              Branch @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@unique([tenantId, branchId])
+  @@map("branch_settings")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  name        String
+  permissions String[]
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  staff       Staff[]
+
+  @@unique([tenantId, name])
+  @@map("role")
+}
+
+model Staff {
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  roleId             String            @map("role_id") @db.Uuid
+  name               String
+  email              String
+  active             Boolean           @default(true)
+  tenant             Tenant            @relation(fields: [tenantId], references: [id])
+  role               Role              @relation(fields: [roleId], references: [id])
+  branches           StaffBranch[]
+  coach              Coach?
+  contractsPublished ContractVersion[]
+
+  @@unique([tenantId, email])
+  @@map("staff")
+}
+
+model StaffBranch {
+  tenantId String @map("tenant_id") @db.Uuid
+  staffId  String @map("staff_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  staff    Staff  @relation(fields: [staffId], references: [id])
+  branch   Branch @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@id([staffId, branchId])
+  @@index([tenantId])
+  @@map("staff_branch")
+}
+
+// ---------- coaches & rooms ----------
+
+model Coach {
+  id                  String                @id @default(uuid()) @db.Uuid
+  tenantId            String                @map("tenant_id") @db.Uuid
+  staffId             String?               @unique @map("staff_id") @db.Uuid
+  name                String
+  type                CoachType
+  active              Boolean               @default(true)
+  /// Square headshot (cards, lists). NULL = show the initial.
+  avatarUrl           String?               @map("avatar_url")
+  /// Portrait 2:3 full-body photo for the coach profile.
+  photoUrl            String?               @map("photo_url")
+  tenant              Tenant                @relation(fields: [tenantId], references: [id])
+  staff               Staff?                @relation(fields: [staffId], references: [id])
+  branches            CoachBranch[]
+  shifts              CoachShift[]
+  sessions            Session[]
+  substitutedSessions Session[]             @relation("SubstitutedSessions")
+  categories          CoachCourseCategory[]
+  payRules            CoachPayRule[]
+  images              CoachImage[]
+  paySettlements      CoachPaySettlement[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId])
+  @@map("coach")
+}
+
+/// Current branch-specific compensation inputs. Amounts are whole New Taiwan dollars, not payments.
+/// Uploaded coach photos (kind AVATAR = square headshot, PHOTO = 2:3 portrait). One row per coach and kind.
+model CoachImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  coachId   String   @map("coach_id") @db.Uuid
+  kind      String
+  mime      String
+  data      Bytes
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  coach     Coach    @relation(fields: [tenantId, coachId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, coachId, kind])
+  @@map("coach_image")
+}
+
+model CoachPayRule {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  coachId     String   @map("coach_id") @db.Uuid
+  baseSalary  Int      @map("base_salary")
+  perSession  Int      @map("per_session")
+  perAttendee Int      @map("per_attendee")
+  updatedBy   String   @map("updated_by") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  branch      Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  coach       Coach    @relation(fields: [tenantId, coachId], references: [tenantId, id])
+
+  @@unique([tenantId, branchId, coachId])
+  @@map("coach_pay_rule")
+}
+
+/// Immutable monthly calculation snapshot. No bank transfer, tax, deduction or payout state.
+model CoachPaySettlement {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  coachId        String   @map("coach_id") @db.Uuid
+  month          String   @db.VarChar(7)
+  currency       String   @default("TWD") @db.VarChar(3)
+  timezone       String
+  baseSalary     Int      @map("base_salary")
+  perSession     Int      @map("per_session")
+  perAttendee    Int      @map("per_attendee")
+  sessionCount   Int      @map("session_count")
+  attendeeCount  Int      @map("attendee_count")
+  sessionAmount  Int      @map("session_amount")
+  attendeeAmount Int      @map("attendee_amount")
+  total          Int
+  policy         String
+  sourceSessions Json     @map("source_sessions")
+  cutoffAt       DateTime @map("cutoff_at") @db.Timestamptz(3)
+  finalizedAt    DateTime @default(now()) @map("finalized_at") @db.Timestamptz(3)
+  finalizedBy    String   @map("finalized_by") @db.Uuid
+  branch         Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  coach          Coach    @relation(fields: [tenantId, coachId], references: [tenantId, id])
+
+  @@unique([tenantId, branchId, coachId, month])
+  @@index([tenantId, coachId, month])
+  @@map("coach_pay_settlement")
+}
+
+model CoachBranch {
+  tenantId String @map("tenant_id") @db.Uuid
+  coachId  String @map("coach_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  coach    Coach  @relation(fields: [coachId], references: [id])
+  branch   Branch @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@id([coachId, branchId])
+  @@index([tenantId])
+  @@map("coach_branch")
+}
+
+/// Which course categories a coach is qualified to teach.
+model CoachCourseCategory {
+  tenantId   String         @map("tenant_id") @db.Uuid
+  coachId    String         @map("coach_id") @db.Uuid
+  categoryId String         @map("course_category_id") @db.Uuid
+  coach      Coach          @relation(fields: [coachId], references: [id])
+  category   CourseCategory @relation(fields: [categoryId], references: [id])
+
+  @@id([coachId, categoryId])
+  @@index([tenantId])
+  @@map("coach_course_category")
+}
+
+/// A coach is "on duty" at a branch between start_at and end_at.
+model CoachShift {
+  id       String   @id @default(uuid()) @db.Uuid
+  tenantId String   @map("tenant_id") @db.Uuid
+  branchId String   @map("branch_id") @db.Uuid
+  coachId  String   @map("coach_id") @db.Uuid
+  startAt  DateTime @map("start_at") @db.Timestamptz(3)
+  endAt    DateTime @map("end_at") @db.Timestamptz(3)
+  coach    Coach    @relation(fields: [coachId], references: [id])
+  branch   Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@index([tenantId, branchId, startAt])
+  @@index([coachId, startAt])
+  @@map("coach_shift")
+}
+
+model Room {
+  id       String       @id @default(uuid()) @db.Uuid
+  tenantId String       @map("tenant_id") @db.Uuid
+  branchId String       @map("branch_id") @db.Uuid
+  name     String
+  tier     RoomTier     @default(OPEN)
+  capacity Int
+  branch   Branch       @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  sessions Session[]
+  rentals  RoomRental[]
+
+  @@index([tenantId, branchId])
+  @@map("room")
+}
+
+// ---------- courses ----------
+
+model CourseCategory {
+  id               String                @id @default(uuid()) @db.Uuid
+  tenantId         String                @map("tenant_id") @db.Uuid
+  code             String
+  name             String
+  tenant           Tenant                @relation(fields: [tenantId], references: [id])
+  courses          Course[]
+  entitlements     PlanEntitlement[]
+  addons           PlanAddon[]
+  ticketTypes      TicketType[]
+  coachCategories  CoachCourseCategory[]
+  membershipUsages MembershipUsage[]
+
+  @@unique([tenantId, code])
+  @@map("course_category")
+}
+
+model Course {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @map("tenant_id") @db.Uuid
+  categoryId      String         @map("course_category_id") @db.Uuid
+  name            String
+  type            CourseType
+  defaultMinutes  Int            @default(60) @map("default_minutes")
+  defaultCapacity Int?           @map("default_capacity")
+  defaultMinSize  Int            @default(1) @map("default_min_size") // 最低開課人數 (new sessions start from this)
+  description     String?
+  active          Boolean        @default(true) // false = 下架: no new sessions; existing ones stay
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenant          Tenant         @relation(fields: [tenantId], references: [id])
+  category        CourseCategory @relation(fields: [categoryId], references: [id])
+  prices          CoursePrice[]
+  sessions        Session[]
+
+  @@index([tenantId])
+  @@map("course")
+}
+
+/// Price of a (private) course depends on the room tier: course × tier.
+model CoursePrice {
+  id       String   @id @default(uuid()) @db.Uuid
+  tenantId String   @map("tenant_id") @db.Uuid
+  courseId String   @map("course_id") @db.Uuid
+  roomTier RoomTier @map("room_tier")
+  price    Decimal? @db.Decimal(10, 2) // NULL = TODO price not decided yet
+  course   Course   @relation(fields: [courseId], references: [id])
+
+  @@unique([courseId, roomTier])
+  @@index([tenantId])
+  @@map("course_price")
+}
+
+model Session {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  branchId        String        @map("branch_id") @db.Uuid
+  courseId        String        @map("course_id") @db.Uuid
+  coachId         String        @map("coach_id") @db.Uuid
+  /// 代課: the coach originally scheduled, set when another coach takes the class; NULL = taught as scheduled
+  originalCoachId String?       @map("original_coach_id") @db.Uuid
+  roomId          String        @map("room_id") @db.Uuid
+  startAt         DateTime      @map("start_at") @db.Timestamptz(3)
+  minutes         Int
+  capacity        Int
+  bookedCount     Int           @default(0) @map("booked_count") // CHECK (booked_count BETWEEN 0 AND capacity) in migration
+  minSize         Int           @default(1) @map("min_size")
+  status          SessionStatus @default(NORMAL)
+  seriesId        String?       @map("series_id") @db.Uuid // recurring series (same weekly slot)
+  publishAt       DateTime      @map("publish_at") @db.Timestamptz(3)
+  bookingOpenAt   DateTime      @map("booking_open_at") @db.Timestamptz(3)
+  cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason    String?       @map("cancel_reason") // STAFF | AUTO_MIN_SIZE
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  branch          Branch        @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  course          Course        @relation(fields: [courseId], references: [id])
+  coach           Coach         @relation(fields: [coachId], references: [id])
+  originalCoach   Coach?        @relation("SubstitutedSessions", fields: [originalCoachId], references: [id])
+  room            Room          @relation(fields: [roomId], references: [id])
+  bookings        Booking[]
+
+  @@index([tenantId, branchId, startAt])
+  @@index([coachId, startAt])
+  @@map("session")
+}
+
+// ---------- members & stored value ----------
+
+model Member {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  phone        String
+  name         String
+  email        String?
+  note         String? // 櫃台備註
+  customFields Json           @default("{}") @map("custom_fields") // 自訂欄位值 { [field key]: value }
+  status       MemberStatus   @default(ACTIVE)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenant       Tenant         @relation(fields: [tenantId], references: [id])
+  wallets      MemberWallet[]
+  memberships  Membership[]
+  bookings     Booking[]
+  foodOrders   FoodOrder[]
+  visits       Visit[]
+  sales        Sale[]
+
+  @@unique([tenantId, phone])
+  @@map("member")
+}
+
+/// Kind of stored credit (e.g. 團課點數, 私教堂數). course_category_id NULL = usable for any category.
+model TicketType {
+  id         String          @id @default(uuid()) @db.Uuid
+  tenantId   String          @map("tenant_id") @db.Uuid
+  categoryId String?         @map("course_category_id") @db.Uuid
+  name       String
+  tenant     Tenant          @relation(fields: [tenantId], references: [id])
+  category   CourseCategory? @relation(fields: [categoryId], references: [id])
+  plans      TicketPlan[]
+  wallets    MemberWallet[]
+
+  @@index([tenantId])
+  @@map("ticket_type")
+}
+
+/// Sellable ticket package ("plan" in the spec): N credits of a ticket type, price, validity.
+model TicketPlan {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  ticketTypeId String         @map("ticket_type_id") @db.Uuid
+  name         String
+  credits      Int
+  price        Decimal?       @db.Decimal(10, 2) // NULL = TODO price not decided yet
+  validDays    Int            @map("valid_days")
+  active       Boolean        @default(true)
+  ticketType   TicketType     @relation(fields: [ticketTypeId], references: [id])
+  wallets      MemberWallet[]
+
+  @@index([tenantId])
+  @@map("ticket_plan")
+}
+
+/// A member's balance of one ticket type from one purchase. CHECK (balance >= 0) in migration.
+model MemberWallet {
+  id           String              @id @default(uuid()) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  memberId     String              @map("member_id") @db.Uuid
+  ticketTypeId String              @map("ticket_type_id") @db.Uuid
+  ticketPlanId String?             @map("ticket_plan_id") @db.Uuid
+  balance      Int
+  unitValue    Decimal?            @map("unit_value") @db.Decimal(10, 2) // revenue per credit, recognised on redemption
+  expiresAt    DateTime            @map("expires_at") @db.Timestamptz(3)
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  member       Member              @relation(fields: [memberId], references: [id])
+  ticketType   TicketType          @relation(fields: [ticketTypeId], references: [id])
+  ticketPlan   TicketPlan?         @relation(fields: [ticketPlanId], references: [id])
+  transactions WalletTransaction[]
+  bookings     Booking[]
+
+  @@index([tenantId, memberId])
+  @@map("member_wallet")
+}
+
+model WalletTransaction {
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @map("tenant_id") @db.Uuid
+  walletId  String          @map("wallet_id") @db.Uuid
+  bookingId String?         @map("booking_id") @db.Uuid
+  delta     Int
+  reason    WalletTxnReason
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  wallet    MemberWallet    @relation(fields: [walletId], references: [id])
+  booking   Booking?        @relation(fields: [bookingId], references: [id])
+
+  @@index([tenantId, walletId])
+  @@map("wallet_transaction")
+}
+
+// ---------- monthly membership plans ----------
+
+model PassPlan {
+  id             String            @id @default(uuid()) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  code           String
+  name           String
+  monthlyPrice   Decimal?          @map("monthly_price") @db.Decimal(10, 2) // NULL = TODO price unknown
+  contractMonths Int?              @map("contract_months") // NULL = no contract
+  billingMode    BillingMode       @default(RECURRING) @map("billing_mode") // default for new memberships
+  active         Boolean           @default(true)
+  tenant         Tenant            @relation(fields: [tenantId], references: [id])
+  entitlements   PlanEntitlement[]
+  addons         PlanAddon[]
+  memberships    Membership[]
+  contracts      ContractVersion[]
+
+  @@unique([tenantId, code])
+  @@map("pass_plan")
+}
+
+/// Base entitlement: per_month classes of a category per calendar month. per_month NULL = unlimited.
+model PlanEntitlement {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @map("tenant_id") @db.Uuid
+  passPlanId String         @map("pass_plan_id") @db.Uuid
+  categoryId String         @map("course_category_id") @db.Uuid
+  perMonth   Int?           @map("per_month")
+  passPlan   PassPlan       @relation(fields: [passPlanId], references: [id])
+  category   CourseCategory @relation(fields: [categoryId], references: [id])
+
+  @@unique([passPlanId, categoryId])
+  @@index([tenantId])
+  @@map("plan_entitlement")
+}
+
+/// Paid add-on a member may attach to a membership (e.g. 自由配). per_month NULL = unlimited.
+model PlanAddon {
+  id           String            @id @default(uuid()) @db.Uuid
+  tenantId     String            @map("tenant_id") @db.Uuid
+  passPlanId   String            @map("pass_plan_id") @db.Uuid
+  categoryId   String            @map("course_category_id") @db.Uuid
+  name         String
+  monthlyPrice Decimal?          @map("monthly_price") @db.Decimal(10, 2) // NULL = TODO price unknown
+  perMonth     Int?              @map("per_month")
+  passPlan     PassPlan          @relation(fields: [passPlanId], references: [id])
+  category     CourseCategory    @relation(fields: [categoryId], references: [id])
+  memberships  MembershipAddon[]
+
+  @@index([tenantId])
+  @@map("plan_addon")
+}
+
+model Membership {
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  memberId           String            @map("member_id") @db.Uuid
+  passPlanId         String            @map("pass_plan_id") @db.Uuid
+  contractStart      DateTime          @map("contract_start") @db.Date
+  contractEnd        DateTime?         @map("contract_end") @db.Date // NULL = open-ended (no contract)
+  status             MembershipStatus  @default(ACTIVE)
+  billingMode        BillingMode       @map("billing_mode")
+  paidThrough        DateTime?         @map("paid_through") @db.Date // quota booking requires paid_through >= session date
+  agreedMonthlyPrice Decimal?          @map("agreed_monthly_price") @db.Decimal(10, 2) // NULL uses catalogue price
+  contractVersionId  String?           @map("contract_version_id") @db.Uuid // the exact terms the member signed; NULL = no signing record
+  contractSignedAt   DateTime?         @map("contract_signed_at") @db.Timestamptz(3)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  member             Member            @relation(fields: [memberId], references: [id])
+  passPlan           PassPlan          @relation(fields: [passPlanId], references: [id])
+  contractVersion    ContractVersion?  @relation(fields: [contractVersionId], references: [id], onDelete: Restrict)
+  addons             MembershipAddon[]
+  usages             MembershipUsage[]
+  bookings           Booking[]
+  leaves             MembershipLeave[]
+
+  @@index([tenantId, memberId])
+  @@map("membership")
+}
+
+model MembershipAddon {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  planAddonId  String     @map("plan_addon_id") @db.Uuid
+  startDate    DateTime   @map("start_date") @db.Date
+  endDate      DateTime?  @map("end_date") @db.Date
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  planAddon    PlanAddon  @relation(fields: [planAddonId], references: [id])
+
+  @@index([tenantId, membershipId])
+  @@map("membership_addon")
+}
+
+/// Monthly quota counter per (membership, category, month, source). source_key = 'base' or a membership_addon id.
+/// No carry-over: a new month gets a new row. CHECK (used BETWEEN 0 AND quota) in migration.
+model MembershipUsage {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  membershipId String         @map("membership_id") @db.Uuid
+  categoryId   String         @map("course_category_id") @db.Uuid
+  period       String // 'YYYY-MM' in the branch timezone
+  sourceKey    String         @map("source_key")
+  quota        Int
+  used         Int            @default(0)
+  membership   Membership     @relation(fields: [membershipId], references: [id])
+  category     CourseCategory @relation(fields: [categoryId], references: [id])
+  bookings     Booking[]
+
+  @@unique([membershipId, categoryId, period, sourceKey])
+  @@index([tenantId])
+  @@map("membership_usage")
+}
+
+// ---------- booking & redemption ----------
+
+/// Partial unique index (session_id, member_id) WHERE status = 'BOOKED' in migration.
+model Booking {
+  id                String              @id @default(uuid()) @db.Uuid
+  tenantId          String              @map("tenant_id") @db.Uuid
+  branchId          String              @map("branch_id") @db.Uuid
+  sessionId         String              @map("session_id") @db.Uuid
+  memberId          String              @map("member_id") @db.Uuid
+  paymentSource     PaymentSource       @map("payment_source")
+  walletId          String?             @map("wallet_id") @db.Uuid
+  membershipId      String?             @map("membership_id") @db.Uuid
+  membershipUsageId String?             @map("membership_usage_id") @db.Uuid // NULL for unlimited entitlements
+  status            BookingStatus       @default(BOOKED)
+  idempotencyKey    String              @map("idempotency_key")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt       DateTime?           @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason      String?             @map("cancel_reason")
+  session           Session             @relation(fields: [sessionId], references: [id])
+  member            Member              @relation(fields: [memberId], references: [id])
+  wallet            MemberWallet?       @relation(fields: [walletId], references: [id])
+  membership        Membership?         @relation(fields: [membershipId], references: [id])
+  membershipUsage   MembershipUsage?    @relation(fields: [membershipUsageId], references: [id])
+  walletTxns        WalletTransaction[]
+  redemption        Redemption?
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, memberId])
+  @@index([sessionId])
+  @@map("booking")
+}
+
+/// 核銷: revenue is recognised here, not at purchase.
+model Redemption {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  bookingId  String   @unique @map("booking_id") @db.Uuid
+  staffId    String?  @map("staff_id") @db.Uuid
+  amount     Decimal? @db.Decimal(10, 2) // recognised revenue; NULL when allocation rule is TBD (membership)
+  redeemedAt DateTime @default(now()) @map("redeemed_at") @db.Timestamptz(3)
+  booking    Booking  @relation(fields: [bookingId], references: [id])
+
+  @@index([tenantId, branchId, redeemedAt])
+  @@map("redemption")
+}
+
+// ---------- 入館紀錄 (traffic) ----------
+
+/// One stay of a member inside a branch. exited_at NULL = still inside, until the visit is older than
+/// the max stay (VisitsService.MAX_STAY_HOURS): then it counts as having left at entered_at + max stay.
+/// Partial unique index (tenant_id, member_id) WHERE exited_at IS NULL in the migration: one open visit per member.
+model Visit {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  branchId  String      @map("branch_id") @db.Uuid
+  memberId  String      @map("member_id") @db.Uuid
+  enteredAt DateTime    @default(now()) @map("entered_at") @db.Timestamptz(3)
+  exitedAt  DateTime?   @map("exited_at") @db.Timestamptz(3)
+  source    VisitSource
+  staffId   String?     @map("staff_id") @db.Uuid
+  branch    Branch      @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  member    Member      @relation(fields: [memberId], references: [id])
+
+  @@index([tenantId, branchId, enteredAt])
+  @@index([tenantId, memberId])
+  @@map("visit")
+}
+
+// ---------- 館內點餐 (pre-order, pick up at the counter) ----------
+
+/// A branch café's menu. Payment is taken at the counter on pickup in this slice.
+model MenuItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  branchId    String          @map("branch_id") @db.Uuid
+  section     String // menu group shown as a tab, e.g. 蛋白飲 / 咖啡茶飲 / 輕食
+  name        String
+  description String?
+  price       Decimal         @db.Decimal(10, 2)
+  imageUrl    String?         @map("image_url")
+  available   Boolean         @default(true) // false = sold out today, still listed
+  active      Boolean         @default(true) // false = removed from the menu
+  sortOrder   Int             @default(0) @map("sort_order")
+  branch      Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  orderItems  FoodOrderItem[]
+
+  @@index([tenantId, branchId])
+  @@map("menu_item")
+}
+
+/// One pre-order. Name / price of each line are snapshotted so later menu edits don't rewrite history.
+model FoodOrder {
+  id             String          @id @default(uuid()) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  branchId       String          @map("branch_id") @db.Uuid
+  memberId       String          @map("member_id") @db.Uuid
+  pickupAt       DateTime        @map("pickup_at") @db.Timestamptz(3)
+  pickupCode     String          @map("pickup_code") // 4 digits, read out at the counter
+  status         FoodOrderStatus @default(PLACED)
+  total          Decimal         @db.Decimal(10, 2)
+  note           String?
+  idempotencyKey String          @map("idempotency_key")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  pickedUpAt     DateTime?       @map("picked_up_at") @db.Timestamptz(3)
+  branch         Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  member         Member          @relation(fields: [memberId], references: [id])
+  items          FoodOrderItem[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, memberId])
+  @@index([tenantId, branchId, pickupAt])
+  @@map("food_order")
+}
+
+model FoodOrderItem {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  orderId    String    @map("order_id") @db.Uuid
+  menuItemId String    @map("menu_item_id") @db.Uuid
+  name       String
+  unitPrice  Decimal   @map("unit_price") @db.Decimal(10, 2)
+  qty        Int
+  order      FoodOrder @relation(fields: [orderId], references: [id])
+  menuItem   MenuItem  @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@map("food_order_item")
+}
+
+// ---------- 合約 (contract terms) ----------
+
+/// One published version of a contract's terms. Rows are never edited: publishing a change inserts
+/// version + 1 under the same scope, so a member always keeps the exact text they signed.
+/// Scope: pass_plan_id set = that monthly plan's contract; NULL = the tenant's general member rules (會員規章).
+/// Version numbers are unique per scope (partial unique indexes + CHECKs in the migration).
+model ContractVersion {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  passPlanId    String?      @map("pass_plan_id") @db.Uuid
+  version       Int
+  title         String
+  body          String
+  publishedAt   DateTime     @default(now()) @map("published_at") @db.Timestamptz(3)
+  publishedById String       @map("published_by") @db.Uuid
+  tenant        Tenant       @relation(fields: [tenantId], references: [id])
+  passPlan      PassPlan?    @relation(fields: [passPlanId], references: [id], onDelete: Restrict)
+  publishedBy   Staff        @relation(fields: [publishedById], references: [id])
+  memberships   Membership[]
+
+  @@index([tenantId, passPlanId])
+  @@map("contract_version")
+}
+
+// ---------- 會籍請假 ----------
+
+/// 請假: the membership is PAUSED from start_date; ending the leave (銷假) re-activates it and pushes
+/// contract_end out by the days taken. ended_at NULL = still on leave (one open leave per membership, see migration).
+model MembershipLeave {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  startDate    DateTime   @map("start_date") @db.Date
+  endDate      DateTime   @map("end_date") @db.Date // planned last day
+  endedAt      DateTime?  @map("ended_at") @db.Timestamptz(3)
+  days         Int? // days actually taken, set on 銷假
+  reason       String?
+  staffId      String?    @map("staff_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  membership   Membership @relation(fields: [membershipId], references: [id])
+
+  @@index([tenantId, membershipId])
+  @@map("membership_leave")
+}
+
+// ---------- 銷售・POS ----------
+
+model ProductCategory {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  name      String
+  sortOrder Int       @default(0) @map("sort_order")
+  products  Product[]
+
+  @@unique([tenantId, name])
+  @@map("product_category")
+}
+
+/// Counter goods shared by every branch of the brand (入會費、手續費、飲品…).
+model Product {
+  id         String           @id @default(uuid()) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  categoryId String?          @map("category_id") @db.Uuid
+  name       String
+  price      Decimal          @db.Decimal(10, 2)
+  active     Boolean          @default(true)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  category   ProductCategory? @relation(fields: [categoryId], references: [id])
+
+  @@index([tenantId])
+  @@map("product")
+}
+
+/// One counter checkout. Lines snapshot name and price; ticket / pass lines also point at what they created.
+model Sale {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @map("tenant_id") @db.Uuid
+  branchId       String        @map("branch_id") @db.Uuid
+  memberId       String?       @map("member_id") @db.Uuid
+  staffId        String        @map("staff_id") @db.Uuid
+  subtotal       Decimal       @db.Decimal(10, 2)
+  discount       Decimal       @default(0) @db.Decimal(10, 2)
+  total          Decimal       @db.Decimal(10, 2)
+  paymentMethod  PaymentMethod @map("payment_method")
+  note           String?
+  couponId       String?       @map("coupon_id") @db.Uuid
+  couponDiscount Decimal       @default(0) @map("coupon_discount") @db.Decimal(10, 2) // part of `discount` from the coupon
+  idempotencyKey String        @map("idempotency_key")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  branch         Branch        @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  member         Member?       @relation(fields: [memberId], references: [id])
+  coupon         Coupon?       @relation(fields: [couponId], references: [id])
+  items          SaleItem[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, branchId, createdAt])
+  @@index([tenantId, memberId])
+  @@map("sale")
+}
+
+model SaleItem {
+  id           String       @id @default(uuid()) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  saleId       String       @map("sale_id") @db.Uuid
+  kind         SaleItemKind
+  refId        String       @map("ref_id") @db.Uuid // product / ticket_plan / pass_plan id
+  name         String
+  unitPrice    Decimal      @map("unit_price") @db.Decimal(10, 2)
+  qty          Int
+  walletId     String?      @map("wallet_id") @db.Uuid
+  membershipId String?      @map("membership_id") @db.Uuid
+  sale         Sale         @relation(fields: [saleId], references: [id])
+
+  @@index([saleId])
+  @@map("sale_item")
+}
+
+// ---------- 會員自訂欄位・轉讓 ----------
+
+enum MemberFieldType {
+  TEXT
+  NUMBER
+  DATE
+  SELECT
+
+  @@map("member_field_type")
+}
+
+/// A brand-defined extra field on the member profile (生日、緊急聯絡人、運動目標…). Values live in member.custom_fields.
+model MemberFieldDef {
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @map("tenant_id") @db.Uuid
+  key       String
+  label     String
+  type      MemberFieldType
+  options   String[] // SELECT choices
+  required  Boolean         @default(false)
+  active    Boolean         @default(true)
+  sortOrder Int             @default(0) @map("sort_order")
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, key])
+  @@map("member_field_def")
+}
+
+enum TransferKind {
+  WALLET // 堂數／點數轉讓
+  MEMBERSHIP // 會籍轉讓
+
+  @@map("transfer_kind")
+}
+
+/// 轉讓紀錄
+model MemberTransfer {
+  id           String       @id @default(uuid()) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  kind         TransferKind
+  fromMemberId String       @map("from_member_id") @db.Uuid
+  toMemberId   String       @map("to_member_id") @db.Uuid
+  walletId     String?      @map("wallet_id") @db.Uuid
+  newWalletId  String?      @map("new_wallet_id") @db.Uuid
+  membershipId String?      @map("membership_id") @db.Uuid
+  credits      Int?
+  note         String?
+  staffId      String       @map("staff_id") @db.Uuid
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([tenantId, fromMemberId])
+  @@index([tenantId, toMemberId])
+  @@map("member_transfer")
+}
+
+// ---------- 場租 ----------
+
+/// A room rented out for a time range. Blocks the room like a class does.
+model RoomRental {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  roomId      String    @map("room_id") @db.Uuid
+  startAt     DateTime  @map("start_at") @db.Timestamptz(3)
+  endAt       DateTime  @map("end_at") @db.Timestamptz(3)
+  renterName  String    @map("renter_name")
+  renterPhone String?   @map("renter_phone")
+  fee         Decimal?  @db.Decimal(10, 2)
+  note        String?
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  staffId     String    @map("staff_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  branch      Branch    @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  room        Room      @relation(fields: [roomId], references: [id])
+
+  @@index([tenantId, branchId, startAt])
+  @@index([roomId, startAt])
+  @@map("room_rental")
+}
+
+// ---------- 行銷與通知 ----------
+
+enum NotificationStatus {
+  SCHEDULED
+  SENT
+  CANCELLED
+
+  @@map("notification_status")
+}
+
+/// 自訂通知. audience: { type: 'ALL' | 'ACTIVE_PLAN' | 'PLAN' | 'SESSION' | 'MEMBERS', ids?: uuid[] }.
+/// Delivered by the automation job once send_at passes: one member_notification per recipient (App inbox).
+model Notification {
+  id             String               @id @default(uuid()) @db.Uuid
+  tenantId       String               @map("tenant_id") @db.Uuid
+  title          String
+  body           String
+  channels       String[] // APP, EMAIL
+  audience       Json
+  sendAt         DateTime             @map("send_at") @db.Timestamptz(3)
+  status         NotificationStatus   @default(SCHEDULED)
+  sentAt         DateTime?            @map("sent_at") @db.Timestamptz(3)
+  recipientCount Int                  @default(0) @map("recipient_count")
+  staffId        String?              @map("staff_id") @db.Uuid // NULL = sent by the system (自動通知)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  recipients     MemberNotification[]
+
+  @@index([tenantId, status, sendAt])
+  @@map("notification")
+}
+
+model MemberNotification {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  notificationId String       @map("notification_id") @db.Uuid
+  memberId       String       @map("member_id") @db.Uuid
+  readAt         DateTime?    @map("read_at") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  notification   Notification @relation(fields: [notificationId], references: [id])
+
+  @@unique([notificationId, memberId])
+  @@index([tenantId, memberId])
+  @@map("member_notification")
+}
+
+/// App 輪播廣告 / 精選推薦, shared by every branch of the brand.
+model Banner {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  title     String
+  subtitle  String?
+  imageUrl  String?   @map("image_url")
+  linkUrl   String?   @map("link_url")
+  startsAt  DateTime? @map("starts_at") @db.Timestamptz(3)
+  endsAt    DateTime? @map("ends_at") @db.Timestamptz(3)
+  active    Boolean   @default(true)
+  sortOrder Int       @default(0) @map("sort_order")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([tenantId])
+  @@map("banner")
+}
+
+enum CouponKind {
+  PERCENT // value = 1..100 (%)
+  AMOUNT // value = NT$
+
+  @@map("coupon_kind")
+}
+
+/// 折扣碼, redeemed at the POS. used_count is bumped with a conditional UPDATE so the limit can't be overrun.
+model Coupon {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  code       String
+  name       String
+  kind       CouponKind
+  value      Int
+  minSpend   Int?       @map("min_spend")
+  startsAt   DateTime?  @map("starts_at") @db.Timestamptz(3)
+  endsAt     DateTime?  @map("ends_at") @db.Timestamptz(3)
+  usageLimit Int?       @map("usage_limit")
+  usedCount  Int        @default(0) @map("used_count")
+  active     Boolean    @default(true)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  sales      Sale[]
+
+  @@unique([tenantId, code])
+  @@map("coupon")
+}

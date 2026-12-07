@@ -1,0 +1,11 @@
+/** Fixed demo ids so the README, the web app's .env and the seed scripts agree. */
+export const IDS = {
+  bodyTenant: '11111111-1111-4111-8111-111111111111',
+  bodyBranch: '11111111-1111-4111-8111-1111111111b1',
+  bodyMember: '11111111-1111-4111-8111-1111111111a1',
+  bodyStaff: '11111111-1111-4111-8111-1111111111c1',
+  yogaTenant: '22222222-2222-4222-8222-222222222222',
+  yogaBranch: '22222222-2222-4222-8222-2222222222b1',
+  yogaMember: '22222222-2222-4222-8222-2222222222a1',
+  yogaStaff: '22222222-2222-4222-8222-2222222222c1',
+};

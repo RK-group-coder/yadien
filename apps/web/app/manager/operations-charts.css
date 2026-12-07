@@ -1,0 +1,78 @@
+.ops-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin: 24px 0; }
+.sal-app .ops-charts > .sal-panel { min-width: 0; margin: 0; padding: 24px; background: var(--card); color: var(--text); border: 1px solid var(--lineSoft); border-radius: 20px; }
+.ops-trend-card, .ops-renewal-card { grid-column: 1 / -1; }
+.ops-card-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; }
+.sal-app .ops-card-heading h2 { font-family: inherit; margin: 0; font-size: 19px; font-weight: 700; line-height: 1.5; }
+.ops-card-heading p { margin: 5px 0 0; font-size: 12px; color: var(--muted); line-height: 1.7; }
+.sal-app .ops-card-heading .ops-link { flex-shrink: 0; background: transparent; border: 0; min-height: 38px; padding: 7px 0 7px 10px; color: var(--accent); font-size: 13px; }
+.ops-period-control { display: flex; flex-shrink: 0; padding: 4px; border-radius: 12px; background: var(--bg); gap: 3px; }
+.sal-app .ops-period-control button { min-height: 38px; padding: 6px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.sal-app .ops-charts .ops-period-control button[aria-pressed="true"] { color: var(--onAccent); background: var(--accent); box-shadow: 0 2px 5px var(--navShadow); }
+.sal-app .ops-charts .ops-period-control button[aria-pressed="false"] { color: var(--muted); background: transparent; box-shadow: none; }
+.ops-trend-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.ops-daily { min-width: 0; }
+.ops-daily + .ops-daily { border-left: 1px solid var(--lineSoft); padding-left: 28px; }
+.ops-plot-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.sal-app .ops-plot-heading h3 { font-family: inherit; font-size: 15px; font-weight: 600; margin: 0; }
+.ops-plot-heading > span { font-size: 12px; color: var(--muted); }
+.ops-period-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 10px 0 8px; }
+.ops-period-total strong { font-size: clamp(23px, 2.5vw, 32px); line-height: 1.3; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -.035em; }
+.ops-period-total > span { font-size: 11px; color: var(--muted); }
+.ops-plot { border-radius: 8px; outline-offset: 4px; touch-action: pan-y; }
+.ops-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ops-gridline { stroke: var(--lineSoft); stroke-width: 1; }
+.ops-axis { fill: var(--muted); font-size: 14px; font-family: inherit; }
+.ops-bar.is-selected { stroke: var(--text); stroke-width: 1.5; }
+.ops-date-axis { display: flex; justify-content: space-between; padding: 0 2.5% 0 11.25%; font-size: 12px; color: var(--muted); }
+.ops-chart-readout { min-height: 34px; margin-top: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+.ops-chart-readout b { color: var(--text); }
+.ops-breakdown { display: flex; flex-direction: column; gap: 18px; list-style: none; padding: 0; margin: 0; }
+.ops-breakdown li > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; margin-bottom: 8px; }
+.ops-breakdown b { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.ops-breakdown small { font-size: 11px; color: var(--muted); font-weight: 400; }
+.ops-breakdown em { display: inline-block; min-width: 40px; text-align: right; font-style: normal; font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 10px; }
+.ops-track { display: block; height: 9px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+.ops-track i { display: block; height: 100%; border-radius: inherit; }
+.ops-request-composition { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px; min-height: 238px; }
+.ops-ring { width: 164px; flex: 0 0 164px; height: 164px; position: relative; }
+.ops-ring svg { width: 100%; height: 100%; }
+.ops-ring > span { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.ops-ring strong { font-size: 32px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ops-ring small { font-size: 11px; color: var(--muted); }
+.ops-ring-legend { list-style: none; padding: 0; margin: 0; flex: 1 1 160px; display: grid; gap: 18px; }
+.ops-ring-legend li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ops-ring-legend i { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+.ops-ring-legend b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ops-ring-legend small { font-weight: 400; font-size: 11px; color: var(--muted); }
+.ops-renewal-body { display: grid; grid-template-columns: minmax(120px, .55fr) minmax(0, 2fr); gap: 32px; align-items: center; }
+.ops-renewal-total { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-block: 14px; }
+.ops-renewal-total strong { font-size: 52px; font-weight: 500; color: var(--accent); line-height: 1.2; }
+.ops-renewal-total span { color: var(--muted); font-size: 13px; }
+.ops-footnote { margin: 22px 0 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.ops-source { border-top: 1px solid var(--lineSoft); margin-top: 14px; padding-top: 14px; font-size: 12px; color: var(--muted); }
+.ops-source summary { cursor: pointer; width: fit-content; padding: 5px 0; }
+.ops-source p { line-height: 1.8; }
+.ops-table-scroll { overflow: auto; max-height: 260px; }
+.ops-source table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.ops-source caption { text-align: left; padding-block: 10px; }
+.ops-source th, .ops-source td { text-align: right; padding: 9px 12px; border-bottom: 1px solid var(--lineSoft); white-space: nowrap; }
+.ops-source th:first-child { text-align: left; }
+.ops-source thead { position: sticky; top: 0; background: var(--card); }
+.ops-empty { margin: 30px 0; color: var(--muted); font-size: 14px; }
+.ops-charts :is(button, summary, .ops-plot):focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+@media (min-width: 901px) and (max-width: 1100px), (max-width: 650px) {
+  .ops-trend-plots { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .ops-daily + .ops-daily { border-left: 0; padding-left: 0; border-top: 1px solid var(--lineSoft); padding-top: 24px; }
+}
+@media (max-width: 1100px) {
+  .ops-charts { grid-template-columns: minmax(0, 1fr); }
+  .ops-request-composition { min-height: 180px; justify-content: flex-start; gap: 32px; }
+}
+@media (max-width: 600px) {
+  .sal-app .ops-charts > .sal-panel { padding: 20px 16px; }
+  .ops-card-heading { flex-wrap: wrap; gap: 10px; }
+  .ops-renewal-body { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .ops-renewal-total { flex-direction: row; justify-content: flex-start; }
+  .ops-renewal-total strong { font-size: 38px; }
+  .ops-request-composition { gap: 20px; }
+}
